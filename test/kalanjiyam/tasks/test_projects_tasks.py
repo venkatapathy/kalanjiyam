@@ -3,6 +3,7 @@ import tempfile
 import fitz
 from PIL import Image
 
+import kalanjiyam.database as db
 import kalanjiyam.queries as q
 import kalanjiyam.tasks.projects as projects
 import kalanjiyam.tasks.utils
@@ -212,6 +213,90 @@ def test_create_batch_pdf_projects_inner(flask_app):
         # Staged PDFs should have been cleaned up after page extraction
         for item in projects_data:
             assert not storage.exists(item["pdf_key"])
+
+
+def test_create_batch_pdf_projects_with_org_and_creator_access(flask_app, monkeypatch):
+    """Verify that batch created PDF projects have their groups assigned and creator can view in proofing."""
+    from kalanjiyam.utils.org_access import user_can_view_proofing_project
+
+    monkeypatch.setitem(flask_app.config, "MULTI_TENANT_MODE", True)
+    monkeypatch.setitem(flask_app.config, "ENFORCE_ORG_ACCESS", True)
+
+    with flask_app.app_context():
+        session = q.get_session()
+        group = db.Group(name="Batch Org", slug="batch-org")
+        session.add(group)
+        session.flush()
+
+        creator = db.User(
+            username="batchcreator",
+            email="batchcreator@test.local",
+            organization_id=group.id,
+        )
+        creator.set_password("pass")
+        session.add(creator)
+        session.flush()
+        session.add(db.UserGroups(user_id=creator.id, group_id=group.id))
+        session.commit()
+
+        storage = get_storage()
+        projects_data = []
+
+        for name, page_count in [("batch-org-pdf-1", 1), ("batch-org-pdf-2", 1)]:
+            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+                _create_sample_pdf(tmp.name, num_pages=page_count)
+                source_key = pdf_key(name, org_slug="batch-org")
+                storage.save(source_key, tmp.name)
+                projects_data.append(
+                    {
+                        "display_title": name.replace("-", " ").title(),
+                        "pdf_key": source_key,
+                        "org_slug": "batch-org",
+                    }
+                )
+
+        res = projects.create_batch_pdf_projects_inner(
+            projects_data=projects_data,
+            app_environment=flask_app.config["KALANJIYAM_ENVIRONMENT"],
+            creator_id=creator.id,
+            org_slug="batch-org",
+            task_status=kalanjiyam.tasks.utils.LocalTaskStatus(),
+        )
+
+        assert res["total"] == 2
+        p1 = q.project("batch-org-pdf-1")
+        p2 = q.project("batch-org-pdf-2")
+        assert p1 is not None
+        assert p2 is not None
+
+        # Verify projects are associated with the organization
+        assert any(g.slug == "batch-org" for g in p1.groups)
+        assert any(g.slug == "batch-org" for g in p2.groups)
+
+        # Verify creator can open/view both projects even when is_publicly_viewable is False
+        assert p1.is_publicly_viewable is False
+        assert p2.is_publicly_viewable is False
+        session = q.get_session()
+        creator = session.query(db.User).get(creator.id)
+        assert user_can_view_proofing_project(creator, p1) is True
+        assert user_can_view_proofing_project(creator, p2) is True
+
+        # Clean up created records to avoid polluting shared test DB
+        p1 = session.query(db.Project).filter_by(slug="batch-org-pdf-1").first()
+        p2 = session.query(db.Project).filter_by(slug="batch-org-pdf-2").first()
+        if p1:
+            session.delete(p1)
+        if p2:
+            session.delete(p2)
+        session.query(db.UserGroups).filter_by(user_id=creator.id).delete()
+        creator = session.query(db.User).get(creator.id)
+        if creator:
+            session.delete(creator)
+        group_obj = session.query(db.Group).get(group.id)
+        if group_obj:
+            session.delete(group_obj)
+        session.commit()
+
 
 
 

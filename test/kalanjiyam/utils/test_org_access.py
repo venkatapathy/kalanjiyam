@@ -131,6 +131,23 @@ def test_user_can_view_proofing_project(flask_app):
             user_can_view_proofing_project(KalanjiyamAnonymousUser(), project) is False
         )
 
+        # 6. Non-public projects (default state upon creation)
+        project.is_publicly_viewable = False
+        session.add(project)
+        session.commit()
+        assert user_can_view_proofing_project(creator, project) is True
+        assert user_can_view_proofing_project(member, project) is True
+        assert user_can_view_proofing_project(other, project) is False
+
+        # 7. Project with no groups (e.g. batch created or unassigned)
+        unassigned_proj = _make_project(session, "book-unassigned", org=None, creator_id=creator.id)
+        unassigned_proj.is_publicly_viewable = False
+        session.add(unassigned_proj)
+        session.commit()
+        assert user_can_view_proofing_project(creator, unassigned_proj) is True
+        assert user_can_view_proofing_project(member, unassigned_proj) is False
+        assert user_can_view_proofing_project(other, unassigned_proj) is False
+
 
 def test_unregistered_guest_project_access_only_when_not_signed_in(flask_app):
     from kalanjiyam.utils.org_access import (
