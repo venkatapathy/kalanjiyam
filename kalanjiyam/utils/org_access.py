@@ -14,6 +14,31 @@ def is_multi_tenant_enabled() -> bool:
 def user_organization_id(user) -> int | None:
     org_id = getattr(user, "organization_id", None)
     if org_id is None and getattr(user, "is_authenticated", False):
+        if getattr(user, "groups", None):
+            for g in user.groups:
+                if g.slug != "open-tenant":
+                    return g.id
+            if user.groups:
+                return user.groups[0].id
+        elif getattr(user, "id", None):
+            from kalanjiyam import queries as q
+
+            try:
+                session = q.get_session()
+                rows = (
+                    session.query(db.UserGroups.group_id)
+                    .filter_by(user_id=user.id)
+                    .all()
+                )
+                if rows:
+                    for r in rows:
+                        grp = session.query(db.Group).get(r[0])
+                        if grp and grp.slug != "open-tenant":
+                            return grp.id
+                    return rows[0][0]
+            except Exception:
+                pass
+
         from kalanjiyam import queries as q
 
         try:
@@ -91,6 +116,10 @@ def user_can_access_project(user, project: db.Project) -> bool:
     # 3. Multi-tenant mode: org membership is always required for enterprise projects.
     if not getattr(user, "is_authenticated", False):
         return False
+
+    # Creator of the project can always access it
+    if project.creator_id == getattr(user, "id", None):
+        return True
 
     user_orgs = user_organization_ids(user)
     if not user_orgs:
@@ -179,33 +208,31 @@ def user_can_view_proofing_project(user, project: db.Project) -> bool:
     if not is_multi_tenant_enabled():
         return user_can_access_project(user, project)
 
-    # 2. If it is made public, we enforce the extra proofing restriction:
-    if getattr(project, "is_publicly_viewable", False):
-        # Allow creator (registered user)
-        if getattr(user, "is_authenticated", False) and project.creator_id == getattr(
-            user, "id", None
+    # 2. In proofing context (multi-tenant mode):
+    # Registered creator can always view their project
+    if getattr(user, "is_authenticated", False) and project.creator_id == getattr(
+        user, "id", None
+    ):
+        return True
+
+    # Guest creator (device fingerprint match, only if user is not signed in)
+    if not getattr(user, "is_authenticated", False):
+        device_fp = request.cookies.get("device_fingerprint") if request else None
+        if (
+            project.fingerprint_id
+            and device_fp
+            and project.fingerprint_id == device_fp
         ):
             return True
 
-        # Allow creator (guest fingerprint, only if user is not signed in)
-        if not getattr(user, "is_authenticated", False):
-            device_fp = request.cookies.get("device_fingerprint") if request else None
-            if (
-                project.fingerprint_id
-                and device_fp
-                and project.fingerprint_id == device_fp
-            ):
-                return True
+    # Enterprise organization members can view projects belonging to their organization
+    user_orgs = user_organization_ids(user)
+    if user_orgs and any(
+        g.id in user_orgs and g.slug != "open-tenant" for g in project.groups
+    ):
+        return True
 
-        # Allow user of the same organization(s)
-        user_orgs = user_organization_ids(user)
-        if user_orgs and any(g.id in user_orgs for g in project.groups):
-            return True
-
-        return False
-
-    # Otherwise, fall back to standard access check
-    return user_can_access_project(user, project)
+    return False
 
 
 def accessible_proofing_projects_query(

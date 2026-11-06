@@ -229,22 +229,56 @@ def _add_project_to_database(
         if org_slug and org_slug != "open-tenant":
             target_group = session.query(db.Group).filter_by(slug=org_slug).first()
         if not target_group and creator:
-            from kalanjiyam.utils.org_access import user_organization_id
+            from kalanjiyam.utils.org_access import user_organization_id, user_organization_ids
+
             creator_org_id = user_organization_id(creator)
             if creator_org_id:
                 target_group = session.query(db.Group).filter_by(id=creator_org_id).first()
+            if not target_group:
+                org_ids = user_organization_ids(creator)
+                for oid in org_ids:
+                    grp = session.query(db.Group).filter_by(id=oid).first()
+                    if grp and grp.slug != "open-tenant":
+                        target_group = grp
+                        break
+                if not target_group and org_ids:
+                    target_group = session.query(db.Group).filter_by(id=next(iter(org_ids))).first()
 
         if target_group:
-            session.add(db.ProjectGroups(group_id=target_group.id, project_id=project.id))
-        elif not creator and fingerprint_id:
+            existing_pg = (
+                session.query(db.ProjectGroups)
+                .filter_by(group_id=target_group.id, project_id=project.id)
+                .first()
+            )
+            if not existing_pg:
+                session.add(db.ProjectGroups(group_id=target_group.id, project_id=project.id))
+        elif creator:
+            # If creator has no enterprise organization, assign to open-tenant
+            try:
+                open_tenant = q.get_or_create_open_tenant()
+                existing_pg = (
+                    session.query(db.ProjectGroups)
+                    .filter_by(group_id=open_tenant.id, project_id=project.id)
+                    .first()
+                )
+                if not existing_pg:
+                    session.add(db.ProjectGroups(group_id=open_tenant.id, project_id=project.id))
+            except Exception:
+                if require_org:
+                    raise ValueError("Project creator must belong to an organization.") from None
+        elif fingerprint_id:
             # Guests default to the open-tenant workspace
             try:
                 open_tenant = q.get_or_create_open_tenant()
-                session.add(db.ProjectGroups(group_id=open_tenant.id, project_id=project.id))
+                existing_pg = (
+                    session.query(db.ProjectGroups)
+                    .filter_by(group_id=open_tenant.id, project_id=project.id)
+                    .first()
+                )
+                if not existing_pg:
+                    session.add(db.ProjectGroups(group_id=open_tenant.id, project_id=project.id))
             except Exception:
                 pass
-        elif creator and require_org:
-            raise ValueError("Project creator must belong to an organization.")
         session.commit()
         return project
     except IntegrityError:
@@ -1202,6 +1236,7 @@ def create_batch_image_projects_inner(
         image_keys = item["image_keys"]
         item_folder = item.get("folder", folder)
         item_tags = item.get("tags", tags)
+        item_org_slug = item.get("org_slug", org_slug)
         from kalanjiyam.tasks.utils import LocalTaskStatus
 
         local_status = LocalTaskStatus()
@@ -1212,7 +1247,7 @@ def create_batch_image_projects_inner(
             creator_id=creator_id,
             fingerprint_id=fingerprint_id,
             task_status=local_status,
-            org_slug=org_slug,
+            org_slug=item_org_slug,
             folder=item_folder,
             tags=item_tags,
         )
@@ -1282,6 +1317,7 @@ def create_batch_pdf_projects_inner(
         pdf_key = item["pdf_key"]
         item_folder = item.get("folder", folder)
         item_tags = item.get("tags", tags)
+        item_org_slug = item.get("org_slug", org_slug)
         item_mode = item.get("pdf_extract_mode", pdf_extract_mode)
         item_opts = item.get("pdf_extract_options", pdf_extract_options)
         from kalanjiyam.tasks.utils import LocalTaskStatus
@@ -1294,7 +1330,7 @@ def create_batch_pdf_projects_inner(
             creator_id=creator_id,
             fingerprint_id=fingerprint_id,
             task_status=local_status,
-            org_slug=org_slug,
+            org_slug=item_org_slug,
             folder=item_folder,
             tags=item_tags,
             pdf_extract_mode=item_mode,

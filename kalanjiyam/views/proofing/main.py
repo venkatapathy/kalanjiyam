@@ -1739,6 +1739,7 @@ def create_project():
                             "display_title": p_title,
                             "slug": p_slug,
                             "image_keys": [img_key],
+                            "org_slug": org_slug,
                         }
                     )
         elif is_batch_pdf_upload:
@@ -1752,6 +1753,7 @@ def create_project():
                         "display_title": p_title,
                         "slug": p_slug,
                         "pdf_key": source_key,
+                        "org_slug": org_slug,
                     }
                 )
         else:
