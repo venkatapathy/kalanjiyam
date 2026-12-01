@@ -61,6 +61,41 @@ from kalanjiyam.utils.storage import get_storage, page_image_key, pdf_key
 
 
 
+def _build_org_user_stats(org_id: int) -> list[Dict[str, Any]]:
+    """Build per-member activity and credit statistics for an organization."""
+    from sqlalchemy import func
+
+    session = q.get_session()
+    users = q.users_in_group(org_id)
+    user_ids = [u.id for u in users]
+    if not user_ids:
+        return []
+
+    proj_counts = dict(
+        session.query(db.Project.creator_id, func.count(db.Project.id))
+        .filter(db.Project.creator_id.in_(user_ids))
+        .group_by(db.Project.creator_id)
+        .all()
+    )
+    rev_counts = dict(
+        session.query(db.Revision.author_id, func.count(db.Revision.id))
+        .filter(db.Revision.author_id.in_(user_ids))
+        .group_by(db.Revision.author_id)
+        .all()
+    )
+
+    return [
+        {
+            "user": user,
+            "projects_count": proj_counts.get(user.id, 0),
+            "revisions_count": rev_counts.get(user.id, 0),
+            "ocr_count": user.ocr_credits_used or 0,
+            "translation_count": user.translation_credits_used or 0,
+        }
+        for user in users
+    ]
+
+
 def _promote_org_admin(session, org: db.Group, admin_user_id: int | None) -> None:
     """Grant org_admin role and organization membership for the designated admin."""
     if not admin_user_id:
@@ -1480,24 +1515,8 @@ class PlatformView(AdminBaseView):
         org = q.group(org_id)
         if not org:
             abort(404)
-            
-        session = q.get_session()
-        users = q.users_in_group(org.id)
-        
-        user_stats = []
-        for user in users:
-            projects_count = session.query(db.Project).filter_by(creator_id=user.id).count()
-            revisions_count = session.query(db.Revision).filter_by(author_id=user.id).count()
-            ocr_count = session.query(db.UsageLog).filter_by(user_id=user.id, action="run_ocr").count()
-            translation_count = user.translation_credits_used or 0
-            user_stats.append({
-                "user": user,
-                "projects_count": projects_count,
-                "revisions_count": revisions_count,
-                "ocr_count": ocr_count,
-                "translation_count": translation_count,
-            })
-            
+
+        user_stats = _build_org_user_stats(org.id)
         return render_template(
             "admin/org_user_analytics.html",
             org=org,
@@ -3938,24 +3957,8 @@ class OrgAdminView(AdminBaseView):
         org = q.group(org_id)
         if org is None:
             abort(404)
-            
-        session = q.get_session()
-        users = q.users_in_group(org.id)
-        
-        user_stats = []
-        for user in users:
-            projects_count = session.query(db.Project).filter_by(creator_id=user.id).count()
-            revisions_count = session.query(db.Revision).filter_by(author_id=user.id).count()
-            ocr_count = session.query(db.UsageLog).filter_by(user_id=user.id, action="run_ocr").count()
-            translation_count = user.translation_credits_used or 0
-            user_stats.append({
-                "user": user,
-                "projects_count": projects_count,
-                "revisions_count": revisions_count,
-                "ocr_count": ocr_count,
-                "translation_count": translation_count,
-            })
-            
+
+        user_stats = _build_org_user_stats(org.id)
         return render_template(
             "admin/org_user_analytics.html",
             org=org,

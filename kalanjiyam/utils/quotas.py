@@ -137,34 +137,56 @@ def reconcile_org_storage_usage(org_id: int) -> int:
     return used
 
 
-def ensure_ocr_quota_for_project(project) -> None:
-    # 1. Enforce per-user OCR credit limit if configured on the creator's organization
+def _ensure_project_quota(
+    project,
+    org_col_attr: str,
+    user_col_attr: str,
+    org_limit_attr: str,
+    user_limit_attr: str,
+    org_msg: str,
+    user_msg: str,
+    user_id: int | None = None,
+) -> None:
     session = q.get_session()
-    creator = None
-    if project.creator_id:
-        creator = session.query(db.User).filter_by(id=project.creator_id).first()
+    actor_id = user_id if user_id is not None else project.creator_id
+    actor = (
+        session.query(db.User).filter_by(id=actor_id).first()
+        if actor_id
+        else None
+    )
+    if actor:
+        user_org = _org_for_user(actor)
+        per_user_limit = getattr(user_org, user_limit_attr, None) if user_org is not None else None
+        if per_user_limit is not None:
+            if (getattr(actor, user_col_attr, 0) or 0) >= per_user_limit:
+                raise PaymentRequired(description=user_msg)
 
-    if creator:
-        org = _org_for_user(creator)
-        per_user_ocr_limit = None
-        if org is not None:
-            per_user_ocr_limit = org.default_user_ocr_limit
-
-        if per_user_ocr_limit is not None:
-            ocr_used = creator.ocr_credits_used or 0
-            if ocr_used >= per_user_ocr_limit:
-                abort(402, description="Your personal OCR credit limit has been exhausted")
-
-    # 2. Enforce overall organization/tenant OCR credit limit (or fallback)
     org = _org_for_project(project)
-    if org is not None and org.ocr_credit_limit is not None:
-        if (org.ocr_credits_used or 0) >= org.ocr_credit_limit:
-            abort(402, description="Organization/Tenant OCR credits exhausted")
+    if org is not None:
+        org_limit = getattr(org, org_limit_attr, None)
+        if org_limit is not None and (getattr(org, org_col_attr, 0) or 0) >= org_limit:
+            raise PaymentRequired(description=org_msg)
 
 
-def _consume_credit(project, org_col, user_col) -> None:
-    """Atomically increment credit usage counters for project's org and creator."""
+def ensure_ocr_quota_for_project(project, user_id: int | None = None) -> None:
+    _ensure_project_quota(
+        project,
+        "ocr_credits_used",
+        "ocr_credits_used",
+        "ocr_credit_limit",
+        "default_user_ocr_limit",
+        "Organization/Tenant OCR credits exhausted",
+        "Your personal OCR credit limit has been exhausted",
+        user_id=user_id,
+    )
+
+
+def _consume_credit(
+    project, org_col, user_col, user_id: int | None = None
+) -> None:
+    """Atomically increment credit usage counters for project's org and acting user."""
     session = q.get_session()
+    actor_id = user_id if user_id is not None else project.creator_id
     org = _org_for_project(project)
     if org is not None:
         session.execute(
@@ -172,17 +194,24 @@ def _consume_credit(project, org_col, user_col) -> None:
             .where(db.Group.id == org.id)
             .values({org_col.key: func.coalesce(org_col, 0) + 1})
         )
-    if project.creator_id:
+    if actor_id:
         session.execute(
             update(db.User)
-            .where(db.User.id == project.creator_id)
+            .where(db.User.id == actor_id)
             .values({user_col.key: func.coalesce(user_col, 0) + 1})
         )
     session.commit()
 
 
-def consume_ocr_credit_for_project(project) -> None:
-    _consume_credit(project, db.Group.ocr_credits_used, db.User.ocr_credits_used)
+def consume_ocr_credit_for_project(
+    project, user_id: int | None = None
+) -> None:
+    _consume_credit(
+        project,
+        db.Group.ocr_credits_used,
+        db.User.ocr_credits_used,
+        user_id=user_id,
+    )
 
 
 def _reserve_and_refund_args(
@@ -193,20 +222,22 @@ def _reserve_and_refund_args(
     user_limit_attr: str,
     org_msg: str,
     user_msg: str,
+    user_id: int | None = None,
 ):
     session = q.get_session()
-    creator = (
-        session.query(db.User).filter_by(id=project.creator_id).first()
-        if project.creator_id
+    actor_id = user_id if user_id is not None else project.creator_id
+    actor = (
+        session.query(db.User).filter_by(id=actor_id).first()
+        if actor_id
         else None
     )
-    user_org = _org_for_user(creator) if creator else None
+    user_org = _org_for_user(actor) if actor else None
     user_limit = getattr(user_org, user_limit_attr, None) if user_org else None
     project_org = _org_for_project(project)
     org_limit = getattr(project_org, org_limit_attr, None) if project_org else None
     return (
         project_org.id if project_org is not None else None,
-        creator.id if creator is not None else None,
+        actor.id if actor is not None else None,
         org_col,
         user_col,
         org_limit,
@@ -241,8 +272,8 @@ def _refund_credit(
     session.commit()
 
 
-def refund_translation_credit(project) -> None:
-    """Refund 1 translation credit for *project* when translation fails without raising."""
+def refund_translation_credit(project, user_id: int | None = None) -> None:
+    """Refund 1 translation credit for *project* (and acting user) when translation fails without raising."""
     args = _reserve_and_refund_args(
         project,
         db.Group.translation_credits_used,
@@ -251,6 +282,7 @@ def refund_translation_credit(project) -> None:
         "default_user_translation_limit",
         "",
         "",
+        user_id=user_id,
     )
     _refund_credit(args[0], args[1], args[2], args[3], amount=1)
 
@@ -304,8 +336,8 @@ def _reserved_credit(
         raise
 
 
-def reserved_ocr_credit(project):
-    """Context manager that atomically reserves 1 OCR credit for *project*."""
+def reserved_ocr_credit(project, user_id: int | None = None):
+    """Context manager that atomically reserves 1 OCR credit for *project* and acting user."""
     return _reserved_credit(
         *_reserve_and_refund_args(
             project,
@@ -315,12 +347,13 @@ def reserved_ocr_credit(project):
             "default_user_ocr_limit",
             "Organization/Tenant OCR credits exhausted",
             "Your personal OCR credit limit has been exhausted",
+            user_id=user_id,
         )
     )
 
 
-def reserved_translation_credit(project):
-    """Context manager that atomically reserves 1 translation credit for *project*."""
+def reserved_translation_credit(project, user_id: int | None = None):
+    """Context manager that atomically reserves 1 translation credit for *project* and acting user."""
     return _reserved_credit(
         *_reserve_and_refund_args(
             project,
@@ -330,6 +363,7 @@ def reserved_translation_credit(project):
             "default_user_translation_limit",
             "Organization/Tenant Translation credits exhausted",
             "Your personal Translation credit limit has been exhausted",
+            user_id=user_id,
         )
     )
 
@@ -367,36 +401,29 @@ class PaymentRequired(HTTPException):
     description = "Payment Required"
 
 
-def ensure_translation_quota_for_project(project) -> None:
-    # 1. Enforce per-user Translation credit limit if configured on the creator's organization
-    session = q.get_session()
-    creator = None
-    if project.creator_id:
-        creator = session.query(db.User).filter_by(id=project.creator_id).first()
-
-    if creator:
-        org = _org_for_user(creator)
-        per_user_translation_limit = None
-        if org is not None:
-            per_user_translation_limit = org.default_user_translation_limit
-
-        if per_user_translation_limit is not None:
-            translation_used = creator.translation_credits_used or 0
-            if translation_used >= per_user_translation_limit:
-                raise PaymentRequired(description="Your personal Translation credit limit has been exhausted")
-
-    # 2. Enforce overall organization/tenant Translation credit limit (or fallback)
-    org = _org_for_project(project)
-    if org is not None and org.translation_credit_limit is not None:
-        if (org.translation_credits_used or 0) >= org.translation_credit_limit:
-            raise PaymentRequired(description="Organization/Tenant Translation credits exhausted")
+def ensure_translation_quota_for_project(
+    project, user_id: int | None = None
+) -> None:
+    _ensure_project_quota(
+        project,
+        "translation_credits_used",
+        "translation_credits_used",
+        "translation_credit_limit",
+        "default_user_translation_limit",
+        "Organization/Tenant Translation credits exhausted",
+        "Your personal Translation credit limit has been exhausted",
+        user_id=user_id,
+    )
 
 
-def consume_translation_credit_for_project(project) -> None:
+def consume_translation_credit_for_project(
+    project, user_id: int | None = None
+) -> None:
     _consume_credit(
         project,
         db.Group.translation_credits_used,
         db.User.translation_credits_used,
+        user_id=user_id,
     )
 
 

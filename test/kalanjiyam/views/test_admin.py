@@ -443,6 +443,76 @@ def test_header_proofing_nav_hidden_for_superadmin(superadmin_client, moderator_
     assert "mobileProofingOpen = !mobileProofingOpen" in resp_anon.text
 
 
+def test_org_and_platform_user_analytics_member_breakdown(flask_app, superadmin_client):
+    with flask_app.app_context():
+        session = q.get_session()
+        org = db.Group(
+            name="Member Analytics Org",
+            slug="member-analytics-org",
+            ocr_credits_used=19,
+            translation_credits_used=11,
+        )
+        session.add(org)
+        session.flush()
+
+        org_role = session.query(db.Role).filter_by(name=SiteRole.ORG_ADMIN.value).first()
+        admin_user = db.User(
+            username="analytics_org_admin",
+            email="analytics_admin@test.local",
+            organization_id=org.id,
+            ocr_credits_used=7,
+            translation_credits_used=3,
+        )
+        admin_user.set_password("pass123")
+        if org_role:
+            admin_user.roles.append(org_role)
+
+        member = db.User(
+            username="analytics_member",
+            email="analytics_member@test.local",
+            organization_id=org.id,
+            ocr_credits_used=12,
+            translation_credits_used=8,
+        )
+        member.set_password("pass123")
+
+        session.add_all([admin_user, member])
+        session.flush()
+        session.add_all([
+            db.UserGroups(user_id=admin_user.id, group_id=org.id),
+            db.UserGroups(user_id=member.id, group_id=org.id),
+        ])
+        session.commit()
+        org_id = org.id
+        admin_user_id = admin_user.id
+
+    import re
+
+    def _assert_breakdown(html: str) -> None:
+        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", html, flags=re.DOTALL)
+        for uname, ocr_val, tr_val in (
+            ("analytics_org_admin", 7, 3),
+            ("analytics_member", 12, 8),
+        ):
+            row_html = next((r for r in rows if uname in r), None)
+            assert row_html is not None, f"Row for {uname} not found"
+            cells = re.findall(r"<td[^>]*>(.*?)</td>", row_html, flags=re.DOTALL)
+            # Columns: Member, Email, Roles, Projects, Revisions, OCR Runs, Translation Credits
+            assert cells[5].strip() == str(ocr_val)
+            assert cells[6].strip() == str(tr_val)
+
+    with flask_app.app_context():
+        org_admin_obj = q.get_session().query(db.User).get(admin_user_id)
+    org_client = flask_app.test_client(user=org_admin_obj)
+    resp_org = org_client.get("/admin/org/analytics/users")
+    assert resp_org.status_code == 200
+    _assert_breakdown(resp_org.text)
+
+    resp_platform = superadmin_client.get(f"/admin/platform/user_analytics/{org_id}")
+    assert resp_platform.status_code == 200
+    _assert_breakdown(resp_platform.text)
+
+
 
 
 

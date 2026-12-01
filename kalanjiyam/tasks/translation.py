@@ -28,6 +28,7 @@ def _run_translation_for_page_inner(
     engine: str = 'indictrans3',
     revision_id: int = None,
     glossary: str = None,
+    user_id: int | None = None,
 ) -> int:
     """Must run in the application context."""
     import time
@@ -129,7 +130,7 @@ def _run_translation_for_page_inner(
                 LOG.warning(f"Error recording UI batch translation metrics for existing translation: {metric_err}")
             return existing_translation.id
 
-        with reserved_translation_credit(project):
+        with reserved_translation_credit(project, user_id=user_id):
             # Check if the revision to translate is in blocks format to preserve page structure
             translated_content = ""
             document_payload = None
@@ -193,7 +194,7 @@ def _run_translation_for_page_inner(
                     document_payload = None
 
             if translation_failed:
-                refund_translation_credit(project)
+                refund_translation_credit(project, user_id=user_id)
 
         # Only create translation record if translation was successful
         if not translation_failed:
@@ -308,6 +309,7 @@ def run_translation_for_page(
     engine: str = 'indictrans3',
     revision_id: int = None,
     glossary: str = None,
+    user_id: int | None = None,
 ):
     """Run translation for a single page."""
     try:
@@ -320,6 +322,7 @@ def run_translation_for_page(
             engine,
             revision_id,
             glossary,
+            user_id=user_id,
         )
     except Exception as e:
         LOG.error(f"Translation task failed for {project_slug}/{page_slug}: {e}")
@@ -335,6 +338,7 @@ def run_translation_for_project(
     revision_id: int = None,
     queue: str | None = None,
     glossary: str = None,
+    user_id: int | None = None,
 ) -> GroupResult | None:
     """Create a `group` task to run translation on a project.
 
@@ -433,6 +437,7 @@ def run_translation_for_project(
                 engine=engine,
                 revision_id=revision_id,
                 glossary=glossary,
+                user_id=user_id,
             ).set(priority=priority)
             for p in pages_with_revisions
         )
@@ -456,6 +461,7 @@ def run_translation_for_revision(
     target_lang: str = 'en',
     engine: str = 'indictrans3',
     glossary: str = None,
+    user_id: int | None = None,
 ):
     """Run translation for a specific revision across all pages in the project."""
     flask_app = create_config_only_app(app_env)
@@ -479,6 +485,7 @@ def run_translation_for_revision(
             engine,
             revision_id,
             glossary,
+            user_id=user_id,
         )
 
 

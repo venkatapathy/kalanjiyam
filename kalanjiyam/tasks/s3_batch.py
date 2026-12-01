@@ -922,6 +922,7 @@ def run_multi_batch_operation(
     trans_engine: str = "indictrans3",
     source_lang: str = "sa",
     target_lang: str = "en",
+    user_id: int | None = None,
 ):
     """Execute multi-document batch OCR and/or translation on s3_batch queue with automatic skipping."""
     import redis
@@ -1125,6 +1126,7 @@ def run_multi_batch_operation(
                                     page_slug=pg.slug,
                                     engine=ocr_engine,
                                     language=ocr_language,
+                                    user_id=user_id,
                                 )
                             except Exception as ocr_ex:
                                 LOG.error(f"OCR failed for {proj_slug}/{pg.slug}: {ocr_ex}")
@@ -1175,6 +1177,7 @@ def run_multi_batch_operation(
                                     source_lang=source_lang,
                                     target_lang=target_lang,
                                     engine=trans_engine,
+                                    user_id=user_id,
                                 )
                             except Exception as trans_ex:
                                 LOG.error(f"Translation failed for {proj_slug}/{pg.slug}: {trans_ex}")

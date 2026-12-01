@@ -324,6 +324,7 @@ def run():
     # Dispatch Celery task strictly on s3_batch queue
     from kalanjiyam.tasks.s3_batch import run_multi_batch_operation
 
+    acting_user_id = current_user.id if current_user.is_authenticated else None
     task = run_multi_batch_operation.apply_async(
         args=[
             batch_job.id,
@@ -336,6 +337,7 @@ def run():
             source_lang,
             target_lang,
         ],
+        kwargs={"user_id": acting_user_id},
         queue="s3_batch",
     )
 

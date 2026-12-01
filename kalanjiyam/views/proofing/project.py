@@ -1946,6 +1946,7 @@ def batch_ocr(slug):
             flash(_l("Unsupported OCR engine selected."), "error")
         else:
             queue_name = "low_priority" if not current_user.is_authenticated else None
+            acting_user_id = current_user.id if current_user.is_authenticated else None
             task = ocr_tasks.run_ocr_for_project(
                 app_env=current_app.config["KALANJIYAM_ENVIRONMENT"],
                 project=project_,
@@ -1953,6 +1954,7 @@ def batch_ocr(slug):
                 language=language,
                 queue=queue_name,
                 use_caption_naming=use_caption_naming,
+                user_id=acting_user_id,
             )
             if task:
                 # Log usage action for guests
@@ -2305,6 +2307,7 @@ def batch_enhanced_ocr(slug):
             flash(_l("Unsupported OCR engine selected."), "error")
         else:
             queue_name = "low_priority" if not current_user.is_authenticated else None
+            acting_user_id = current_user.id if current_user.is_authenticated else None
             task = ocr_tasks.run_enhanced_ocr_for_project(
                 app_env=current_app.config["KALANJIYAM_ENVIRONMENT"],
                 project=project_,
@@ -2317,6 +2320,7 @@ def batch_enhanced_ocr(slug):
                 upscale_factor=upscale_factor,
                 queue=queue_name,
                 use_caption_naming=use_caption_naming,
+                user_id=acting_user_id,
             )
             if task:
                 if not current_user.is_authenticated:
@@ -2636,6 +2640,7 @@ def batch_translate(slug):
             )
 
         queue_name = "low_priority" if not current_user.is_authenticated else None
+        acting_user_id = current_user.id if current_user.is_authenticated else None
         task = translation_tasks.run_translation_for_project(
             app_env=current_app.config["KALANJIYAM_ENVIRONMENT"],
             project=project_,
@@ -2644,6 +2649,7 @@ def batch_translate(slug):
             engine=engine,
             glossary=glossary,
             queue=queue_name,
+            user_id=acting_user_id,
         )
         if task:
             # Store task info in Redis with expiration (24 hours)

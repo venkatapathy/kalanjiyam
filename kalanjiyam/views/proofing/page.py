@@ -1343,7 +1343,8 @@ def ocr(project_slug, page_slug):
     image_path = get_page_image_filepath(project_slug, page_slug)
 
     try:
-        with reserved_ocr_credit(project_):
+        acting_user_id = current_user.id if current_user.is_authenticated else None
+        with reserved_ocr_credit(project_, user_id=acting_user_id):
             ocr_response = run_ocr(image_path, engine_name=engine, language=language)
 
         # Extract visual elements if blocks are returned
@@ -1742,7 +1743,8 @@ def enhanced_ocr(project_slug, page_slug):
         abort(404, description=_l("Page source image not found."))
 
     try:
-        with reserved_ocr_credit(project_):
+        acting_user_id = current_user.id if current_user.is_authenticated else None
+        with reserved_ocr_credit(project_, user_id=acting_user_id):
             ocr_response = run_enhanced_ocr(
                 image_path,
                 engine_name=engine,
@@ -2554,7 +2556,8 @@ def translate(project_slug, page_slug):
             if not has_content:
                 abort(400, description=_l("No content to translate"))
 
-            with reserved_translation_credit(project_):
+            acting_user_id = current_user.id if current_user.is_authenticated else None
+            with reserved_translation_credit(project_, user_id=acting_user_id):
                 if blocks:
                     _translate_blocks(
                         blocks, source_lang, target_lang, engine, glossary=glossary
@@ -2771,7 +2774,8 @@ def translate(project_slug, page_slug):
             return existing_translation.content
 
         # Perform translation preserving HTML tags
-        with reserved_translation_credit(project_):
+        acting_user_id = current_user.id if current_user.is_authenticated else None
+        with reserved_translation_credit(project_, user_id=acting_user_id):
             translated_text = _translate_html_content(
                 revision.content, source_lang, target_lang, engine, glossary=glossary
             )

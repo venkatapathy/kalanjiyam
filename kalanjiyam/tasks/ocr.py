@@ -149,6 +149,7 @@ def _run_ocr_for_page_inner(
     language: str = "auto",
     force: bool = False,
     use_caption_naming: bool = False,
+    user_id: int | None = None,
 ):
     """Must run in the application context."""
     import json
@@ -230,7 +231,7 @@ def _run_ocr_for_page_inner(
         # The actual API call.
         image_path = get_page_image_filepath(project_slug, page_slug)
 
-        with reserved_ocr_credit(project):
+        with reserved_ocr_credit(project, user_id=user_id):
             ocr_response = run_ocr(image_path, engine_name=engine, language=language)
 
         # Extract visual elements if blocks are returned
@@ -354,6 +355,7 @@ def run_ocr_for_page(
     language: str = "auto",
     force: bool = False,
     use_caption_naming: bool = False,
+    user_id: int | None = None,
 ):
     _run_ocr_for_page_inner(
         app_env,
@@ -363,6 +365,7 @@ def run_ocr_for_page(
         language,
         force=force,
         use_caption_naming=use_caption_naming,
+        user_id=user_id,
     )
 
 
@@ -373,6 +376,7 @@ def run_ocr_for_project(
     language: str = "auto",
     queue: str | None = None,
     use_caption_naming: bool = False,
+    user_id: int | None = None,
 ) -> GroupResult | None:
     """Create a `group` task to run OCR on a project."""
     flask_app = create_config_only_app(app_env)
@@ -468,6 +472,7 @@ def run_ocr_for_project(
                 engine=engine,
                 language=language,
                 use_caption_naming=use_caption_naming,
+                user_id=user_id,
             ).set(priority=priority)
             for p in unedited_pages
         )
@@ -494,6 +499,7 @@ def _run_enhanced_ocr_for_page_inner(
     upscale_factor: int = 2,
     force: bool = False,
     use_caption_naming: bool = False,
+    user_id: int | None = None,
 ):
     """Run Enhanced OCR in application context."""
     import io
@@ -751,7 +757,7 @@ def _run_enhanced_ocr_for_page_inner(
                     f"Failed to replace active page image for {project_slug}/{page_slug}: {e}"
                 )
 
-        with reserved_ocr_credit(project):
+        with reserved_ocr_credit(project, user_id=user_id):
             ocr_response = run_enhanced_ocr(
                 image_path,
                 engine_name=engine,
@@ -993,6 +999,7 @@ def run_enhanced_ocr_for_page(
     upscale_factor: int = 2,
     force: bool = False,
     use_caption_naming: bool = False,
+    user_id: int | None = None,
 ):
     _run_enhanced_ocr_for_page_inner(
         app_env,
@@ -1007,6 +1014,7 @@ def run_enhanced_ocr_for_page(
         upscale_factor=upscale_factor,
         force=force,
         use_caption_naming=use_caption_naming,
+        user_id=user_id,
     )
 
 
@@ -1022,6 +1030,7 @@ def run_enhanced_ocr_for_project(
     upscale_factor: int = 2,
     queue: str | None = None,
     use_caption_naming: bool = False,
+    user_id: int | None = None,
 ) -> GroupResult | None:
     """Create a `group` task to run Enhanced OCR on a project."""
     flask_app = create_config_only_app(app_env)
@@ -1122,6 +1131,7 @@ def run_enhanced_ocr_for_project(
                 upscale=upscale,
                 upscale_factor=upscale_factor,
                 use_caption_naming=use_caption_naming,
+                user_id=user_id,
             ).set(priority=priority)
             for p in unedited_pages
         )
