@@ -150,36 +150,31 @@
       {% if current_user.is_super_admin %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}nav-pill-active text-white{% else %}text-slate-900{% endif %}"
           href="{{ url_for('platform_view.index') }}">{{ _('Dashboard') }}</a>
       </li>
       {% elif current_user.is_org_admin %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}nav-pill-active text-white{% else %}text-slate-900{% endif %}"
           href="{{ url_for('org_admin_view.index') }}">{{ _('Dashboard') }}</a>
       </li>
       {% elif current_user.is_master_user %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}nav-pill-active text-white{% else %}text-slate-900{% endif %}"
           href="{{ url_for('master_metrics_view.cli_batch_ocr') }}">{{ _('Metrics') }}</a>
       </li>
       {% elif current_user.is_meta_analyst %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}nav-pill-active text-white{% else %}text-slate-900{% endif %}"
           href="{{ url_for('meta_analytics_view.index') }}">{{ _('Meta-Analytics') }}</a>
       </li>
       {% elif current_user.is_admin %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}nav-pill-active text-white{% else %}text-slate-900{% endif %}"
           href="{{ url_for('admin.index') }}">{{ _('Dashboard') }}</a>
       </li>
       {% endif %}
@@ -189,16 +184,14 @@
       {% set is_books_active = request.blueprint and request.blueprint.startswith('public') %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_books_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_books_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full {% if is_books_active %}nav-pill-active text-white{% else %}text-slate-900{% endif %}"
           href="{{ url_for('public.books.index') }}">{{ _('Library') }}</a>
       </li>
       {% endif %}
 
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_search_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_search_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full {% if is_search_active %}nav-pill-active text-white{% else %}text-slate-900{% endif %}"
           href="{{ url_for('search.index') }}">{{ _('Search') }}</a>
       </li>
 
@@ -210,8 +203,7 @@
         <button
           @click="open = !open"
           type="button"
-          class="inline-flex items-center gap-1 px-4 py-2 rounded-full font-bold text-xs uppercase tracking-widest {% if is_proofing_active %}text-white shadow-sm{% else %}text-slate-900 hover:text-royalblue{% endif %} focus:outline-none transition-all select-none"
-          {% if is_proofing_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+          class="inline-flex items-center gap-1 px-4 py-2 rounded-full font-bold text-xs uppercase tracking-widest {% if is_proofing_active %}nav-pill-active text-white shadow-sm{% else %}text-slate-900 hover:text-royalblue{% endif %} focus:outline-none transition-all select-none">
           <span>{{ _('Proofing') }}</span>
           <svg class="w-3.5 h-3.5 {% if is_proofing_active %}text-white/90{% else %}text-slate-500{% endif %} transition-transform duration-200" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
@@ -293,8 +285,7 @@
 
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_help_active %}text-white{% else %}text-slate-900{% endif %}"
-          {% if is_help_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full {% if is_help_active %}nav-pill-active text-white{% else %}text-slate-900{% endif %}"
           href="{{ url_for('proofing.help_index') }}" target="_blank" rel="noopener noreferrer">{{ _('Help') }}</a>
       </li>
       {% endif %}
@@ -613,8 +604,7 @@
           {% if current_user.is_super_admin %}
           <li>
             <a href="{{ url_for('platform_view.index') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_admin_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="10" rx="1"/><rect width="7" height="5" x="3" y="14" rx="1"/>
               </svg>
@@ -624,8 +614,7 @@
           {% elif current_user.is_org_admin %}
           <li>
             <a href="{{ url_for('org_admin_view.index') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_admin_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="10" rx="1"/><rect width="7" height="5" x="3" y="14" rx="1"/>
               </svg>
@@ -635,8 +624,7 @@
           {% elif current_user.is_master_user %}
           <li>
             <a href="{{ url_for('master_metrics_view.cli_batch_ocr') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_admin_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
               </svg>
@@ -646,8 +634,7 @@
           {% elif current_user.is_meta_analyst %}
           <li>
             <a href="{{ url_for('meta_analytics_view.index') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active and request.endpoint == 'meta_analytics_view.index' %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_admin_active and request.endpoint == 'meta_analytics_view.index' %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active and request.endpoint == 'meta_analytics_view.index' %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_admin_active and request.endpoint == 'meta_analytics_view.index' %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
               </svg>
@@ -656,8 +643,7 @@
           </li>
           <li>
             <a href="{{ url_for('meta_analytics_view.reported_issues') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active and request.endpoint == 'meta_analytics_view.reported_issues' %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_admin_active and request.endpoint == 'meta_analytics_view.reported_issues' %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active and request.endpoint == 'meta_analytics_view.reported_issues' %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_admin_active and request.endpoint == 'meta_analytics_view.reported_issues' %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" x2="12.01" y1="17" y2="17"/>
               </svg>
@@ -667,8 +653,7 @@
           {% elif current_user.is_admin %}
           <li>
             <a href="{{ url_for('admin.index') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_admin_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="10" rx="1"/><rect width="7" height="5" x="3" y="14" rx="1"/>
               </svg>
@@ -683,8 +668,7 @@
           {% set is_books_active = request.blueprint and request.blueprint.startswith('public') %}
           <li>
             <a href="{{ url_for('public.books.index') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_books_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_books_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_books_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_books_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
               </svg>
@@ -696,8 +680,7 @@
           <!-- Search Item -->
           <li>
             <a href="{{ url_for('search.index') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_search_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_search_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_search_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_search_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
               </svg>
@@ -711,8 +694,7 @@
             <button
               type="button"
               @click="mobileProofingOpen = !mobileProofingOpen"
-              class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_proofing_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-              {% if is_proofing_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+              class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_proofing_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <span class="flex items-center gap-3">
                 <svg class="w-4 h-4 shrink-0 {% if is_proofing_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
@@ -788,8 +770,7 @@
           <!-- Help Link -->
           <li>
             <a href="{{ url_for('proofing.help_index') }}" target="_blank" rel="noopener noreferrer"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_help_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_help_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_help_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_help_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>
               </svg>

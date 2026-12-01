@@ -2,9 +2,59 @@
 @import "tailwindcss/components";
 @import "tailwindcss/utilities";
 
+/* ==========================================================================
+   Central Kalanjiyam Design Tokens
+   Edit values here to re-theme the application globally.
+   ========================================================================== */
+:root {
+  /* Primary brand palette (RGB triplets enable Tailwind `/10`, `/20` alpha modifiers) */
+  --color-primary-rgb: 65 105 225;       /* #4169e1 (royalblue) */
+  --color-primary-hover-rgb: 53 83 206;  /* #3553ce */
+  --color-primary-deep-rgb: 63 81 181;   /* #3f51b5 */
+  --color-primary: rgb(var(--color-primary-rgb));
+  --color-primary-hover: rgb(var(--color-primary-hover-rgb));
+  --color-primary-deep: rgb(var(--color-primary-deep-rgb));
+
+  /* Active navigation & progress gradients */
+  --color-nav-start: #0ea5e9;
+  --color-nav-end: #6366f1;
+  --gradient-nav-active: linear-gradient(135deg, var(--color-nav-start), var(--color-nav-end));
+  --gradient-admin-active: linear-gradient(135deg, var(--color-primary), var(--color-primary-deep));
+  --gradient-progress-primary: linear-gradient(90deg, var(--color-primary), var(--color-nav-end));
+
+  /* Surfaces, borders, text & typography */
+  --color-surface: #f8fafc;
+  --color-surface-card: #ffffff;
+  --color-surface-border: #e2e8f0;
+  --color-surface-border-hover: #cbd5e1;
+  --color-input-border: #dadce0;
+  --color-text-primary: #0f172a;
+  --color-text-muted: #475569;
+  --font-sans-ui: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+
+  /* Shadows */
+  --premium-shadow-hover: 0 15px 40px rgb(var(--color-primary-rgb) / 0.15);
+
+  /* Peacock / heritage secondary accents */
+  --color-peacock-primary-rgb: 15 118 110;    /* #0f766e */
+  --color-peacock-secondary-rgb: 8 145 178;   /* #0891b2 */
+  --color-peacock-accent-rgb: 124 58 237;     /* #7c3aed */
+  --color-peacock-emerald-rgb: 5 150 105;     /* #059669 */
+  --color-peacock-gold-rgb: 251 191 36;       /* #fbbf24 */
+  --color-peacock-primary: rgb(var(--color-peacock-primary-rgb));
+  --color-peacock-secondary: rgb(var(--color-peacock-secondary-rgb));
+  --color-peacock-accent: rgb(var(--color-peacock-accent-rgb));
+  --color-peacock-emerald: rgb(var(--color-peacock-emerald-rgb));
+  --color-peacock-gold: rgb(var(--color-peacock-gold-rgb));
+  --gradient-peacock: linear-gradient(135deg, var(--color-peacock-primary) 0%, var(--color-peacock-secondary) 50%, var(--color-peacock-accent) 100%);
+}
+
 @layer components {
   ::selection {
     @apply text-white bg-emerald-400;
+  }
+  html {
+    scroll-behavior: smooth;
   }
   html, body {
     @apply h-full;
@@ -16,6 +66,7 @@
     overflow-y: auto;
   }
   body {
+    font-family: var(--font-sans-ui);
     background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
     background-attachment: fixed;
   }
@@ -32,25 +83,24 @@
   /* Needed to support the Alpine `x-cloak` attribute. */
   [x-cloak] { display: none !important; }
 
+  /* Shared Navigation & Brand Accent Utilities */
+  .nav-pill-active {
+    background: var(--gradient-nav-active);
+  }
+  .admin-nav-active {
+    background: var(--gradient-admin-active);
+  }
+  .progress-fill-royalblue {
+    background: var(--gradient-progress-primary);
+    border-radius: 9999px;
+  }
+
   /* Siddha Peacock theme colors - inspired by Murugan's mayil */
-  .text-brand { color: #0f766e; } /* Teal-800 */
-  .bg-brand { background: linear-gradient(135deg, #0f766e 0%, #0891b2 50%, #7c3aed 100%); }
-  
-  /* Peacock accent colors */
-  .text-peacock-primary { color: #0f766e; } /* Teal-800 */
-  .text-peacock-secondary { color: #0891b2; } /* Cyan-600 */
-  .text-peacock-accent { color: #7c3aed; } /* Violet-600 - Murugan's color */
-  .text-peacock-emerald { color: #059669; } /* Emerald-600 */
-  .text-peacock-gold { color: #fbbf24; } /* Amber-400 - Peacock feather */
-  
-  .bg-peacock-primary { background-color: #0f766e; } /* Teal-800 */
-  .bg-peacock-secondary { background-color: #0891b2; } /* Cyan-600 */
-  .bg-peacock-accent { background-color: #7c3aed; } /* Violet-600 */
-  .bg-peacock-emerald { background-color: #059669; } /* Emerald-600 */
-  .bg-peacock-gold { background-color: #fbbf24; } /* Amber-400 */
-  
+  .text-brand { color: var(--color-peacock-primary); }
+  .bg-brand { background: var(--gradient-peacock); }
+
   .bg-peacock-gradient { 
-    background: linear-gradient(135deg, #0f766e 0%, #0891b2 50%, #7c3aed 100%); 
+    background: var(--gradient-peacock); 
   }
   
   .bg-peacock-subtle { background-color: #f0fdfa; } /* Teal-50 */
@@ -103,22 +153,7 @@
   .ocr-engine-btn.active {
     @apply border-peacock-primary bg-peacock-primary text-white shadow-sm;
   }
-  @layer utilities {
-  .border-peacock-primary {
-    border-color: #0ea5e9;
-  }
 
-  .bg-peacock-primary {
-    background-color: #0ea5e9;
-  }
-  .border-peacock-secondary {
-    border-color: #0284c7;
-  }
-  .bg-peacock-secondary {
-    background-color: #0284c7;
-  }
-  }
-  
   .ocr-engine-btn.active:hover {
     @apply border-peacock-secondary bg-peacock-secondary;
   }
@@ -263,7 +298,7 @@
   .heatmap rect.l0 { fill: #ebedf0; }
   .heatmap rect.l1 { fill: #c7d7f9; }
   .heatmap rect.l2 { fill: #85a7f2; }
-  .heatmap rect.l3 { fill: #4169e1; }
+  .heatmap rect.l3 { fill: var(--color-primary); }
   .heatmap rect.l4 { fill: #1e3a8a; }
 
   /* Peacock feather decorative elements */
@@ -278,7 +313,7 @@
   }
   
   .peacock-text-gradient {
-    background: linear-gradient(135deg, #0f766e, #0891b2, #7c3aed);
+    background: var(--gradient-peacock);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
@@ -304,7 +339,7 @@
   }
 
   .progress-bar-premium {
-    background: linear-gradient(90deg, #0f766e, #0891b2, #7c3aed);
+    background: var(--gradient-peacock);
     background-size: 200% 100%;
     animation: gradient-shift 2s linear infinite;
   }
@@ -1037,7 +1072,7 @@
     transform: translateY(-50%);
     width: 28px;
     height: 64px;
-    background: royalblue;
+    background: var(--color-primary);
     color: white;
     border-radius: 0 12px 12px 0;
     display: flex;
@@ -1221,6 +1256,89 @@
     border-radius: 4px !important;
     margin: 1.5rem auto !important;
     display: block !important;
+  }
+
+  /* ==========================================
+     Shared Auth & Catalog Layout Components
+     ========================================== */
+  body.auth-layout {
+    font-family: var(--font-sans-ui);
+    background-color: var(--color-surface);
+    background-image: radial-gradient(circle at 50% 0%, rgb(var(--color-primary-rgb) / 0.05) 0%, transparent 70%);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 24px 16px;
+    color: var(--color-text-primary);
+  }
+
+  .google-auth-card {
+    background: var(--color-surface-card);
+    border: 1px solid var(--color-input-border);
+    border-radius: 24px;
+    box-shadow: 0 1px 3px rgba(60, 64, 67, 0.08), 0 4px 12px rgba(60, 64, 67, 0.04);
+    padding: 36px 32px;
+    width: 100%;
+    max-width: 440px;
+    box-sizing: border-box;
+  }
+
+  .google-input-group {
+    position: relative;
+    margin-bottom: 16px;
+  }
+
+  .google-input-group label {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-text-muted);
+    margin-bottom: 6px;
+  }
+
+  .google-auth-input {
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid var(--color-input-border);
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-text-primary);
+    background: var(--color-surface-card);
+    outline: none;
+    box-sizing: border-box;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .google-auth-input:focus {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px rgb(var(--color-primary-rgb) / 0.15);
+  }
+
+  .google-auth-btn {
+    background-color: var(--color-primary);
+    color: #ffffff;
+    border-radius: 9999px;
+    padding: 10px 24px;
+    font-weight: 600;
+    font-size: 14px;
+    border: none;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .google-auth-btn:hover {
+    background-color: var(--color-primary-hover);
+    box-shadow: 0 4px 12px rgb(var(--color-primary-rgb) / 0.3);
   }
 
 }

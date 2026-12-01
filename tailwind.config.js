@@ -24,12 +24,16 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        'peacock-primary': '#0f766e',
-        'peacock-secondary': '#0891b2',
-        'peacock-accent': '#7c3aed',
-        'peacock-emerald': '#059669',
-        'peacock-gold': '#fbbf24',
-        'royalblue': '#4169e1',
+        // Semantic tokens backed by :root CSS custom properties in kalanjiyam/static/css/style.css
+        'primary': 'rgb(var(--color-primary-rgb) / <alpha-value>)',
+        'primary-hover': 'rgb(var(--color-primary-hover-rgb) / <alpha-value>)',
+        'primary-deep': 'rgb(var(--color-primary-deep-rgb) / <alpha-value>)',
+        'royalblue': 'rgb(var(--color-primary-rgb) / <alpha-value>)',
+        'peacock-primary': 'rgb(var(--color-peacock-primary-rgb) / <alpha-value>)',
+        'peacock-secondary': 'rgb(var(--color-peacock-secondary-rgb) / <alpha-value>)',
+        'peacock-accent': 'rgb(var(--color-peacock-accent-rgb) / <alpha-value>)',
+        'peacock-emerald': 'rgb(var(--color-peacock-emerald-rgb) / <alpha-value>)',
+        'peacock-gold': 'rgb(var(--color-peacock-gold-rgb) / <alpha-value>)',
       },
     },
   },

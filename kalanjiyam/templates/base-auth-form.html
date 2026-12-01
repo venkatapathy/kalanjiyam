@@ -7,97 +7,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Kalanjiyam{% endblock %}</title>
     <link rel="stylesheet" href="{{ asset('gen/style.css') }}">
-    <style>
-      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-
-      :root {
-        --brand-royalblue: royalblue;
-        --brand-royalblue-hover: #3553ce;
-      }
-
-      body {
-        font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-        background-color: #f8fafc;
-        background-image: radial-gradient(circle at 50% 0%, rgba(65, 105, 225, 0.05) 0%, transparent 70%);
-        min-height: 100vh;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        margin: 0;
-        padding: 24px 16px;
-        color: #0f172a;
-      }
-
-      .google-auth-card {
-        background: #ffffff;
-        border: 1px solid #dadce0;
-        border-radius: 24px;
-        box-shadow: 0 1px 3px rgba(60, 64, 67, 0.08), 0 4px 12px rgba(60, 64, 67, 0.04);
-        padding: 36px 32px;
-        width: 100%;
-        max-width: 440px;
-        box-sizing: border-box;
-      }
-
-      .google-input-group {
-        position: relative;
-        margin-bottom: 16px;
-      }
-
-      .google-input-group label {
-        display: block;
-        font-size: 11px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: #475569;
-        margin-bottom: 6px;
-      }
-
-      .google-auth-input {
-        width: 100%;
-        padding: 12px 14px;
-        border: 1px solid #dadce0;
-        border-radius: 10px;
-        font-size: 14px;
-        font-weight: 500;
-        color: #0f172a;
-        background: #ffffff;
-        outline: none;
-        box-sizing: border-box;
-        transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-      }
-
-      .google-auth-input:focus {
-        border-color: royalblue;
-        box-shadow: 0 0 0 3px rgba(65, 105, 225, 0.15);
-      }
-
-      .google-auth-btn {
-        background-color: royalblue;
-        color: #ffffff;
-        border-radius: 9999px;
-        padding: 10px 24px;
-        font-weight: 600;
-        font-size: 14px;
-        border: none;
-        cursor: pointer;
-        transition: all 0.2s ease;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-      }
-
-      .google-auth-btn:hover {
-        background-color: var(--brand-royalblue-hover);
-        box-shadow: 0 4px 12px rgba(65, 105, 225, 0.3);
-      }
-    </style>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
     {% block extra_css %}{% endblock %}
 </head>
-<body>
+<body class="auth-layout">
     <!-- Top Brand Logo -->
     <a href="{{ url_for('site.index') }}" class="inline-flex items-center gap-3 mb-6 hover:opacity-85 transition-opacity" title="{{ _('Return to Kalanjiyam Home') }}">
       <img src="{{ url_for('static', filename='images/BharatGen-Logo-2-1536x390.webp') }}"
