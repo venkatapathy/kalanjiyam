@@ -29,18 +29,19 @@
 {% endblock %}
 
 {% block main %}
-<div class="w-full bg-slate-50 flex-1">
+<div class="w-full bg-ground flex-1">
 
-  <!-- Main Hero Section (Google Clean White) -->
-  <section class="bg-white border-b border-slate-200 py-12 sm:py-16 px-4">
+  <!-- Main Hero Section (BharatGen Light Ground) -->
+  <section class="bg-white border-b border-line py-12 sm:py-16 px-4">
     <div class="max-w-4xl mx-auto text-center space-y-6">
 
       <!-- Main Headline -->
       <div class="space-y-3">
-        <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 leading-tight">
+        <div class="w-12 h-1 rounded-full bg-kesar mx-auto"></div>
+        <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-charcoal leading-tight">
           {{ _('Kalanjiyam Archival Management Platform') }}
         </h1>
-        <p class="text-base sm:text-lg text-slate-600 max-w-2xl mx-auto font-medium leading-relaxed">
+        <p class="text-base sm:text-lg text-muted max-w-2xl mx-auto font-medium leading-relaxed">
           {{ _('Powered by BharatGen') }}
         </p>
       </div>
@@ -50,16 +51,16 @@
       <div class="pt-2 max-w-2xl mx-auto">
         <form action="{{ url_for('search.index') }}" method="GET" class="w-full">
           <div class="google-home-search flex items-center px-4 py-2.5 sm:py-3">
-            <svg class="w-5 h-5 text-slate-400 shrink-0 mr-3 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 text-muted shrink-0 mr-3 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
             </svg>
             <input type="text"
                    name="q"
-                   class="w-full bg-transparent border-none text-slate-900 placeholder-slate-400 text-sm sm:text-base outline-none font-medium"
+                   class="w-full bg-transparent border-none text-ink placeholder-muted text-sm sm:text-base outline-none font-medium"
                    placeholder="{{ _('Search manuscript texts, titles, authors, or topics...') }}"
                    autocomplete="off" />
             <button type="submit"
-                    class="px-5 py-2 bg-royalblue hover:bg-blue-600 text-white font-semibold rounded-full text-xs sm:text-sm transition-all shadow-sm shrink-0 flex items-center gap-1.5 ml-2">
+                    class="px-5 py-2 bg-primary hover:bg-primary-hover text-white font-semibold rounded-full text-xs sm:text-sm transition-all shadow-sm shrink-0 flex items-center gap-1.5 ml-2">
               <span>{{ _('Search') }}</span>
             </button>
           </div>
@@ -70,22 +71,22 @@
       <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
         {% if config.ENABLE_BOOKS %}
         <a href="{{ url_for('public.books.index') }}"
-           class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 text-slate-700 hover:text-royalblue text-xs sm:text-sm font-semibold transition-all shadow-xs">
-          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+           class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white hover:bg-sky-soft border border-line hover:border-primary/40 text-primary text-xs sm:text-sm font-semibold transition-all shadow-xs">
+          <svg class="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
           </svg>
           <span>{{ _('Browse Catalog') }}</span>
         </a>
         {% endif %}
         <a href="{{ url_for('proofing.index') }}"
-           class="inline-flex items-center px-4 py-2 rounded-full bg-royalblue hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold transition-all shadow-sm">
+           class="inline-flex items-center px-4 py-2 rounded-full bg-primary hover:bg-primary-hover text-white text-xs sm:text-sm font-semibold transition-all shadow-sm">
           <span>{{ _('Proofreading Workspace') }}</span>
         </a>
 
         {% if current_user.can_create_project %}
         <a href="{{ url_for('proofing.create_project') }}"
-           class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 text-slate-700 hover:text-royalblue text-xs sm:text-sm font-semibold transition-all shadow-xs">
-          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+           class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white hover:bg-sky-soft border border-line hover:border-primary/40 text-primary text-xs sm:text-sm font-semibold transition-all shadow-xs">
+          <svg class="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
           </svg>
           <span>{{ _('Upload Scans / PDF') }}</span>
@@ -93,8 +94,8 @@
         {% endif %}
 
         <a href="{{ url_for('proofing.help_index') }}" target="_blank" rel="noopener noreferrer"
-           class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 text-slate-700 hover:text-royalblue text-xs sm:text-sm font-semibold transition-all shadow-xs">
-          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+           class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white hover:bg-sky-soft border border-line hover:border-primary/40 text-primary text-xs sm:text-sm font-semibold transition-all shadow-xs">
+          <svg class="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
           </svg>
           <span>{{ _('Guidelines & Help') }}</span>
@@ -103,7 +104,7 @@
       {% else %}
       <div class="pt-6 max-w-md mx-auto">
         <a href="{{ url_for('auth.sign_in') }}"
-           class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-royalblue hover:bg-blue-600 text-white font-semibold text-sm transition-all shadow-md">
+           class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-primary hover:bg-primary-hover text-white font-semibold text-sm transition-all shadow-md">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"></path>
           </svg>

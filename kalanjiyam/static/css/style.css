@@ -3,55 +3,100 @@
 @import "tailwindcss/utilities";
 
 /* ==========================================================================
-   Central Kalanjiyam Design Tokens
+   Central BharatGen / Kalanjiyam Design Tokens (light scheme)
    Edit values here to re-theme the application globally.
    ========================================================================== */
 :root {
-  /* Primary brand palette (RGB triplets enable Tailwind `/10`, `/20` alpha modifiers) */
-  --color-primary-rgb: 65 105 225;       /* #4169e1 (royalblue) */
-  --color-primary-hover-rgb: 53 83 206;  /* #3553ce */
-  --color-primary-deep-rgb: 63 81 181;   /* #3f51b5 */
+  /* BharatGen brand palette (RGB triplets enable Tailwind `/10`, `/20` alpha modifiers) */
+  --color-primary-rgb: 5 83 156;         /* #05539C Neel */
+  --color-primary-hover-rgb: 10 61 115;  /* #0A3D73 Neel Deep */
+  --color-primary-deep-rgb: 10 61 115;   /* #0A3D73 Neel Deep */
+  --color-kesar-rgb: 245 146 34;         /* #F59222 Kesar */
+  --color-kesar-ink-rgb: 160 79 0;       /* #A04F00 Kesar Ink (4.5:1 on white) */
+  --color-kesar-title-rgb: 214 116 14;   /* #D6740E Kesar Title (large marks) */
   --color-primary: rgb(var(--color-primary-rgb));
   --color-primary-hover: rgb(var(--color-primary-hover-rgb));
   --color-primary-deep: rgb(var(--color-primary-deep-rgb));
+  --color-kesar: rgb(var(--color-kesar-rgb));
+  --color-kesar-ink: rgb(var(--color-kesar-ink-rgb));
+  --color-kesar-title: rgb(var(--color-kesar-title-rgb));
 
   /* Active navigation & progress gradients */
-  --color-nav-start: #0ea5e9;
-  --color-nav-end: #6366f1;
+  --color-nav-start: #05539C;
+  --color-nav-end: #0A3D73;
   --gradient-nav-active: linear-gradient(135deg, var(--color-nav-start), var(--color-nav-end));
   --gradient-admin-active: linear-gradient(135deg, var(--color-primary), var(--color-primary-deep));
-  --gradient-progress-primary: linear-gradient(90deg, var(--color-primary), var(--color-nav-end));
+  --gradient-progress-primary: linear-gradient(90deg, var(--color-primary), var(--color-kesar));
 
-  /* Surfaces, borders, text & typography */
-  --color-surface: #f8fafc;
-  --color-surface-card: #ffffff;
-  --color-surface-border: #e2e8f0;
-  --color-surface-border-hover: #cbd5e1;
-  --color-input-border: #dadce0;
-  --color-text-primary: #0f172a;
-  --color-text-muted: #475569;
+  /* Neutrals & semantic surfaces */
+  --color-surface: #FBFBFC;              /* ground */
+  --color-surface-soft: #F3F5F8;         /* sky_soft */
+  --color-surface-card: #FFFFFF;         /* white */
+  --color-surface-border: #E3E6EA;       /* line */
+  --color-surface-border-hover: #CBD2DB;
+  --color-input-border: #E3E6EA;
+  --color-text-primary: #1D2530;         /* ink */
+  --color-text-heading: #3F4955;         /* charcoal */
+  --color-text-muted: #56606D;           /* muted (6:1 on white) */
+  --color-focus-outline: #F59222;        /* kesar focus outline */
+
+  /* Model family surfaces, labels, feature & footer */
+  --color-surface-sky: #D6EAFB;
+  --color-surface-tan: #D8C6BA;
+  --color-surface-tan-ink: #5E412D;
+  --color-surface-peach: #E8DFCB;
+  --color-surface-peach-ink: #57482A;
+  --color-surface-leaf: #E2E3C9;
+  --color-surface-leaf-ink: #4A4E1D;
+  --color-surface-stone: #E6E1D8;
+  --color-surface-stone-ink: #4F463D;
+  --color-label-brown: #6B4A33;
+  --color-feature-body: #D9E8F7;
+  --color-footer-bg: #0A3D73;
+  --color-footer-text: #D4E4F5;
+
+  /* Typography */
+  --font-display: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
   --font-sans-ui: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 
   /* Shadows */
-  --premium-shadow-hover: 0 15px 40px rgb(var(--color-primary-rgb) / 0.15);
+  --premium-shadow-hover: 0 15px 40px rgb(var(--color-primary-rgb) / 0.14);
 
-  /* Peacock / heritage secondary accents */
-  --color-peacock-primary-rgb: 15 118 110;    /* #0f766e */
-  --color-peacock-secondary-rgb: 8 145 178;   /* #0891b2 */
-  --color-peacock-accent-rgb: 124 58 237;     /* #7c3aed */
-  --color-peacock-emerald-rgb: 5 150 105;     /* #059669 */
-  --color-peacock-gold-rgb: 251 191 36;       /* #fbbf24 */
+  /* Heritage workspace accents harmonized with BharatGen */
+  --color-peacock-primary-rgb: 5 83 156;     /* #05539C Neel */
+  --color-peacock-secondary-rgb: 10 61 115;  /* #0A3D73 Neel Deep */
+  --color-peacock-accent-rgb: 245 146 34;    /* #F59222 Kesar */
+  --color-peacock-emerald-rgb: 74 78 29;     /* #4A4E1D Leaf ink */
+  --color-peacock-gold-rgb: 245 146 34;      /* #F59222 Kesar */
   --color-peacock-primary: rgb(var(--color-peacock-primary-rgb));
   --color-peacock-secondary: rgb(var(--color-peacock-secondary-rgb));
   --color-peacock-accent: rgb(var(--color-peacock-accent-rgb));
   --color-peacock-emerald: rgb(var(--color-peacock-emerald-rgb));
   --color-peacock-gold: rgb(var(--color-peacock-gold-rgb));
-  --gradient-peacock: linear-gradient(135deg, var(--color-peacock-primary) 0%, var(--color-peacock-secondary) 50%, var(--color-peacock-accent) 100%);
+  --gradient-peacock: linear-gradient(135deg, #05539C 0%, #0A3D73 70%, #D6740E 100%);
+}
+
+@layer base {
+  :where(h1, h2, h3) {
+    font-family: var(--font-display);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus-outline);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 @layer components {
   ::selection {
-    @apply text-white bg-emerald-400;
+    @apply text-white bg-primary;
   }
   html {
     scroll-behavior: smooth;
@@ -67,11 +112,11 @@
   }
   body {
     font-family: var(--font-sans-ui);
-    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
-    background-attachment: fixed;
+    color: var(--color-text-primary);
+    background-color: var(--color-surface);
   }
   mark {
-    @apply bg-emerald-200 p-1;
+    @apply bg-kesar/20 text-ink p-1;
   }
   ins {
     @apply bg-teal-200 text-teal-700 no-underline;
@@ -295,11 +340,11 @@
 
   /* heatmap */
   .heatmap text { @apply text-xs; }
-  .heatmap rect.l0 { fill: #ebedf0; }
-  .heatmap rect.l1 { fill: #c7d7f9; }
-  .heatmap rect.l2 { fill: #85a7f2; }
+  .heatmap rect.l0 { fill: var(--color-surface-soft); }
+  .heatmap rect.l1 { fill: var(--color-surface-sky); }
+  .heatmap rect.l2 { fill: #5D96CC; }
   .heatmap rect.l3 { fill: var(--color-primary); }
-  .heatmap rect.l4 { fill: #1e3a8a; }
+  .heatmap rect.l4 { fill: var(--color-primary-deep); }
 
   /* Peacock feather decorative elements */
   .peacock-border {
@@ -1317,7 +1362,7 @@
 
   .google-auth-input:focus {
     border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px rgb(var(--color-primary-rgb) / 0.15);
+    box-shadow: 0 0 0 3px rgb(var(--color-kesar-rgb) / 0.25);
   }
 
   .google-auth-btn {

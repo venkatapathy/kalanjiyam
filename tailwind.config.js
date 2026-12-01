@@ -24,11 +24,28 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        // Semantic tokens backed by :root CSS custom properties in kalanjiyam/static/css/style.css
+        // BharatGen semantic tokens backed by :root CSS custom properties in kalanjiyam/static/css/style.css
         'primary': 'rgb(var(--color-primary-rgb) / <alpha-value>)',
         'primary-hover': 'rgb(var(--color-primary-hover-rgb) / <alpha-value>)',
         'primary-deep': 'rgb(var(--color-primary-deep-rgb) / <alpha-value>)',
         'royalblue': 'rgb(var(--color-primary-rgb) / <alpha-value>)',
+        'neel': 'rgb(var(--color-primary-rgb) / <alpha-value>)',
+        'neel-deep': 'rgb(var(--color-primary-deep-rgb) / <alpha-value>)',
+        'kesar': 'rgb(var(--color-kesar-rgb) / <alpha-value>)',
+        'kesar-ink': 'rgb(var(--color-kesar-ink-rgb) / <alpha-value>)',
+        'kesar-title': 'rgb(var(--color-kesar-title-rgb) / <alpha-value>)',
+        'ink': 'var(--color-text-primary)',
+        'charcoal': 'var(--color-text-heading)',
+        'muted': 'var(--color-text-muted)',
+        'line': 'var(--color-surface-border)',
+        'ground': 'var(--color-surface)',
+        'sky-soft': 'var(--color-surface-soft)',
+        'surface-sky': 'var(--color-surface-sky)',
+        'surface-tan': 'var(--color-surface-tan)',
+        'surface-peach': 'var(--color-surface-peach)',
+        'surface-leaf': 'var(--color-surface-leaf)',
+        'surface-stone': 'var(--color-surface-stone)',
+        'label-brown': 'var(--color-label-brown)',
         'peacock-primary': 'rgb(var(--color-peacock-primary-rgb) / <alpha-value>)',
         'peacock-secondary': 'rgb(var(--color-peacock-secondary-rgb) / <alpha-value>)',
         'peacock-accent': 'rgb(var(--color-peacock-accent-rgb) / <alpha-value>)',

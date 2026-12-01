@@ -89,7 +89,7 @@
   }"
   class="sticky top-0 z-50 w-full">
   <!-- Top Navigation Header Bar -->
-  <div class="w-full bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
+  <div class="w-full bg-white/95 backdrop-blur-md border-b border-line shadow-xs">
     <div class="w-full max-w-6xl mx-auto px-4 py-3 sm:py-4 flex justify-between items-center">
     <!-- Brand / Logo -->
     <a class="flex items-center gap-2 sm:gap-3 pl-1 sm:pl-2 font-black text-base sm:text-lg text-slate-900 hover:opacity-80 transition-opacity shrink-0"
@@ -113,9 +113,9 @@
         x-show="activeCount > 0"
         x-cloak
         @click="mobileMenuOpen = true; mobileTasksOpen = true"
-        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200/80 text-royalblue text-xs font-bold shadow-2xs hover:bg-blue-100 transition-colors"
+        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-soft border border-line text-primary text-xs font-bold shadow-2xs hover:bg-surface-sky/50 transition-colors"
         title="{{ _('Active Tasks') }}">
-        <span class="w-2 h-2 rounded-full bg-royalblue animate-pulse"></span>
+        <span class="w-2 h-2 rounded-full bg-kesar animate-pulse"></span>
         <span x-text="activeCount"></span>
       </button>
       {% endif %}
@@ -126,7 +126,7 @@
         @click="mobileMenuOpen = !mobileMenuOpen"
         :aria-expanded="mobileMenuOpen"
         aria-label="{{ _('Toggle navigation menu') }}"
-        class="p-2 rounded-xl text-slate-700 hover:text-slate-900 hover:bg-slate-100 active:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-royalblue/30 transition-colors">
+        class="p-2 rounded-xl text-ink hover:text-charcoal hover:bg-sky-soft active:bg-line focus:outline-none focus:ring-2 focus:ring-kesar/50 transition-colors">
         <span x-show="!mobileMenuOpen">{{ hamburger() }}</span>
         <span x-show="mobileMenuOpen" x-cloak>{{ close_icon() }}</span>
       </button>

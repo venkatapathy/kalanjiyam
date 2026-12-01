@@ -9,33 +9,33 @@
 
 {%- macro _column(title_url, title, items) -%}
 <section class="mr-12 mb-12 basis-48">
-  <h3 class="font-black text-slate-900 uppercase tracking-widest text-xs mb-6">
-      {% if title_url %}<a href="{{ title_url }}" class="hover:text-royalblue transition-colors">{{ title }}</a>{% else %}{{ title }}{% endif %}
+  <h3 class="font-bold text-white uppercase tracking-widest text-xs mb-6">
+      {% if title_url %}<a href="{{ title_url }}" class="hover:text-kesar transition-colors">{{ title }}</a>{% else %}{{ title }}{% endif %}
   </h3>
   <ul class="space-y-3">
     {%- for url, name in items -%}
-    <li><a href="{{ url }}" class="text-slate-500 hover:text-royalblue font-medium transition-colors">{{ name }}</a></li>
+    <li><a href="{{ url }}" class="text-[#D4E4F5] hover:text-white font-medium transition-colors">{{ name }}</a></li>
     {%- endfor -%}
   </ul>
 </section>
 {%- endmacro -%}
 
 
-<footer class="bg-white text-slate-800 text-sm p-12 md:p-24 border-t border-slate-100">
+<footer class="bg-neel-deep text-[#D4E4F5] text-sm p-12 md:p-24 border-t-4 border-kesar">
   <div class="max-w-6xl mx-auto">
     <div class="md:flex flex-wrap justify-between">
       <div class="mb-12 md:mb-0 mr-12 basis-80 max-w-sm">
-          <a href="{{ index }}" class="text-2xl font-black text-slate-900 flex items-center gap-3 mb-6 hover:opacity-80 transition-opacity" title="Kalanjiyam - Powered by BharatGen">
+          <a href="{{ index }}" class="inline-flex items-center gap-3 px-3.5 py-2 rounded-xl bg-white text-xl font-black text-ink mb-6 hover:opacity-95 transition-opacity shadow-xs" title="Kalanjiyam - Powered by BharatGen">
               <img src="{{ url_for('static', filename='images/BharatGen-Logo-2-1536x390.webp') }}"
                    alt="BharatGen"
-                   class="h-8 sm:h-9 w-auto object-contain shrink-0" />
-              <span class="text-slate-300 font-light text-2xl select-none" aria-hidden="true">|</span>
+                   class="h-7 sm:h-8 w-auto object-contain shrink-0" />
+              <span class="text-line font-light text-2xl select-none" aria-hidden="true">|</span>
               <div class="flex items-center gap-2">
-                <span class="w-8 h-8 rounded-xl bg-royalblue flex items-center justify-center text-white text-xs">K</span>
+                <span class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-white text-xs">K</span>
                 <span>Kalanjiyam</span>
               </div>
           </a>
-          <p class="text-slate-400 font-medium leading-relaxed">
+          <p class="text-[#D4E4F5]/90 font-medium leading-relaxed">
               {{ _('Preserving and sharing ancient wisdom and heritage manuscripts for a global audience. Powered by BharatGen.') }}
           </p>
       </div>
@@ -64,8 +64,8 @@
       </div>
     </div>
 
-    <div class="mt-12 pt-12 border-t border-slate-50 flex flex-col md:flex-row justify-between items-center gap-6">
-        <p class="text-slate-400 font-medium">&copy; {{2026}} Kalanjiyam. Powered by BharatGen. All rights reserved.</p>
+    <div class="mt-12 pt-12 border-t border-white/15 flex flex-col md:flex-row justify-between items-center gap-6">
+        <p class="text-[#D4E4F5]/80 font-medium">&copy; {{2026}} Kalanjiyam. Powered by BharatGen. All rights reserved.</p>
         {#
         <div class="flex gap-6">
             <a href="{{ twitter }}" class="text-slate-400 hover:text-royalblue transition-colors" aria-label="Twitter">
