@@ -438,6 +438,8 @@ def derive_revision_tag(revision: Any) -> str:
             prof = parts[1] if len(parts) > 1 else "default"
             extra = [f"_{slugify(p)}" for p in parts[2:] if p]
             return f"ocr-enhanced-{slugify(eng)}_{slugify(prof)}{''.join(extra)}"
+        elif version_key == "pdf:extracted":
+            return "pdf-extracted"
         elif version_key.startswith("ocr:"):
             engine = version_key.split("ocr:", 1)[1]
             return f"ocr-{slugify(engine)}"

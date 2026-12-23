@@ -19,6 +19,7 @@
 #   SQLALCHEMY_DATABASE_URI=postgresql://kalanjiyam:<pass>@kalanjiyam-db/kalanjiyam
 #   FLASK_UPLOAD_FOLDER=/srv/kalanjiyam/uploads
 #   SENTRY_DSN=<your sentry dsn>
+#   SENTRY_BROWSER_DSN=<optional: separate DSN for browser JS errors; defaults to SENTRY_DSN>
 #   KALANJIYAM_BOT_PASSWORD=<strong random string>
 #   POSTGRES_PASSWORD=<strong random string>
 #   REDIS_URL=redis://kalanjiyam-redis:6379/0

@@ -170,7 +170,8 @@ class OpenAITranslateEngine(TranslationEngine):
             prompt = f"""Translate the following text from {source_lang} to {target_lang}. 
             Maintain the original formatting, line breaks, and structure.
             Only provide the translation, no explanations.
-            
+            {_glossary_prompt_block(kwargs)}
+
             Text to translate:
             {text}"""
             
@@ -458,12 +459,25 @@ def clean_translation_preambles(text: str, target_name: str = "") -> str:
     return "\n".join(result).strip()
 
 
+def _build_llm_translation_instructions(source_name: str, target_name: str) -> str:
+    """Shared strict translation rules to prevent LLM autocompletion and omissions."""
+    return (
+        f"You are a literal machine translation engine. Translate ONLY the provided text from {source_name} to {target_name}. "
+        f"If the input contains mixed languages (including text already in {target_name}), keep the existing {target_name} text as-is and translate all {source_name} (and any other non-{target_name}) portions into {target_name} so the entire output is in {target_name}. "
+        f"Do NOT complete, continue, reply to, or fill in incomplete lines, salutations, signatures, or blank placeholders (such as '____', '[...]', or '<...>'). "
+        f"Do NOT omit, skip, summarize, or drop any words, clauses, or details. "
+        f"Do NOT repeat or append the original {source_name} text after its {target_name} translation; translate ALL-CAPS headings and labels into {target_name} as well. "
+        f"Preserve all line breaks, formatting, underscores (____), angle brackets (<...>), square brackets ([...]), special tags, and segment markers ([[SEG_i]]...[[/SEG_i]]) exactly while translating only the words inside them. "
+        f"Output ONLY the direct translated text with no introduction, notes, explanations, preambles, or labels."
+    )
+
+
 class BharatGenTranslateEngine(TranslationEngine):
     """Translation engine using BharatGen chat completions API."""
 
     def __init__(
         self,
-        model_name: str = "param_lc_translate_ep4",
+        model_name: str = "param-translate",
         api_url: Optional[str] = None,
         api_key: Optional[str] = None,
     ):
@@ -495,10 +509,7 @@ class BharatGenTranslateEngine(TranslationEngine):
             )
 
         if not api_url:
-            api_url = (
-                os.environ.get("BHARATGEN_TRANSLATION_API_URL")
-                or "https://api.bharatgen.dev/v1/chat/completions"
-            )
+            api_url = os.environ.get("BHARATGEN_TRANSLATION_API_URL")
 
         if not api_key:
             api_key = os.environ.get(
@@ -525,6 +536,8 @@ class BharatGenTranslateEngine(TranslationEngine):
             if targets:
                 base = targets[0][0].rstrip('/')
                 api_url = f"{base}/chat/completions"
+            else:
+                api_url = "https://api.bharatgen.dev/v1/chat/completions"
 
         if not api_key and os.environ.get("PYTEST_CURRENT_TEST"):
             api_key = "test-bharatgen-key"
@@ -567,24 +580,29 @@ class BharatGenTranslateEngine(TranslationEngine):
         source_name = language_map.get(source_lang, language_map.get(base_src, source_lang.capitalize()))
         target_name = language_map.get(target_lang, language_map.get(base_tgt, target_lang.capitalize()))
 
-        system_content = (
-            f"You are a professional machine translation system. Your sole task is to accurately translate text from {source_name} to {target_name}. "
-            f"Output ONLY the direct translated text. "
-            f"Do NOT write any introduction, notes, explanations, preambles, or labels (e.g. do NOT output 'Here is the translation', 'Translation:', 'In {target_name}:', '{target_name}:', 'Translated to {target_name}:'). "
-            f"Preserve all line breaks, formatting, and special tags exactly."
-        )
+        system_content = _build_llm_translation_instructions(source_name, target_name)
 
         user_content = f"Translate the following text from {source_name} to {target_name}:\n\n{text}"
         if kwargs.get("glossary"):
             user_content = f"Translate the following text from {source_name} to {target_name} using domain terms ({kwargs['glossary']}):\n\n{text}"
+        glossary_block = _glossary_prompt_block(kwargs)
+        if glossary_block:
+            system_content = f"{system_content}\n\n{glossary_block}"
 
         target_model = self.model_name
-        if target_model in ("param_lc_translate_ep4", "param", "param_lc"):
-            target_model = "bharatgen-param"
+        if target_model in (
+            "param_translate",
+            "param-translate",
+            "param_lc_translate_ep4",
+            "param-lc-translate-ep4",
+            "param",
+            "param_lc",
+        ):
+            target_model = "param-translate"
 
         payload = {
             "model": target_model,
-            "temperature": kwargs.get("temperature", 0.1),
+            "temperature": kwargs.get("temperature", 0.0),
             "messages": [
                 {"role": "system", "content": system_content},
                 {"role": "user", "content": user_content},
@@ -669,6 +687,9 @@ class BharatGenTranslateEngine(TranslationEngine):
             "brx",
             "mai",
         ]
+
+
+_RESOLVED_GEMMA_TRANSLATION_MODELS: Dict[str, str] = {}
 
 
 class LlmGemmaTranslateEngine(TranslationEngine):
@@ -807,11 +828,12 @@ class LlmGemmaTranslateEngine(TranslationEngine):
             if kwargs.get("glossary")
             else ""
         )
+        glossary_block = _glossary_prompt_block(kwargs)
+        if glossary_block:
+            glossary_part = f"{glossary_part}\n{glossary_block}"
         prompt = (
-            f"You are a professional machine translation system. "
-            f"Translate the following text from {source_name} to {target_name}.{glossary_part}\n"
-            f"Maintain the original formatting, line breaks, and structure.\n"
-            f"Output ONLY the direct translated text. Do not add any explanations, notes, labels, or preamble.\n\n"
+            f"{_build_llm_translation_instructions(source_name, target_name)}\n"
+            f"Translate the following text from {source_name} to {target_name}.{glossary_part}\n\n"
             f"Text to translate:\n{text}"
         )
 
@@ -822,10 +844,17 @@ class LlmGemmaTranslateEngine(TranslationEngine):
             headers["Authorization"] = f"Bearer {clean_key}"
 
         def _call_chat(url: str):
+            effective_model = self.model_name
+            if (
+                effective_model == "gemma-4"
+                and not os.environ.get("PYTEST_CURRENT_TEST")
+                and url in _RESOLVED_GEMMA_TRANSLATION_MODELS
+            ):
+                effective_model = _RESOLVED_GEMMA_TRANSLATION_MODELS[url]
             chat_payload = {
-                "model": self.model_name,
+                "model": effective_model,
                 "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.1,
+                "temperature": 0.0,
             }
             last_err = None
             for attempt in range(1, 4):
@@ -856,6 +885,15 @@ class LlmGemmaTranslateEngine(TranslationEngine):
                             )
                         except Exception:
                             pass
+                        if (
+                            res.status_code == 404
+                            and chat_payload["model"] == "gemma-4"
+                            and "model" in str(detail).lower()
+                        ):
+                            chat_payload = {**chat_payload, "model": "gemma-4-31b"}
+                            if not os.environ.get("PYTEST_CURRENT_TEST"):
+                                _RESOLVED_GEMMA_TRANSLATION_MODELS[url] = "gemma-4-31b"
+                            continue
                         raise RuntimeError(
                             f"LLM Gemma translation service error ({res.status_code}): {detail}"
                         )
@@ -969,7 +1007,7 @@ SUPPORTED_TRANSLATION_ENGINES = [
     "indictrans3",
     "indic_translate",
     "llm_gemma",
-    "param_lc_translate_ep4",
+    "param_translate",
 ]
 
 TRANSLATION_SERVICE_ENGINE_ALIASES = {
@@ -985,23 +1023,29 @@ TRANSLATION_SERVICE_ENGINE_ALIASES = {
     "llm_gemma": "llm_gemma",
     "gemma": "llm_gemma",
     "gemma-4": "llm_gemma",
+    "gemma-4-31b": "llm_gemma",
+    "gemma_4_31b": "llm_gemma",
+    "gemma-4-31b-hosted": "llm_gemma",
+    "gemma_4_31b_hosted": "llm_gemma",
     "gemma4": "llm_gemma",
-    "param-lc-translate-ep4": "param_lc_translate_ep4",
-    "param_lc": "param_lc_translate_ep4",
-    "param": "param_lc_translate_ep4",
-    "param_lc_translate_ep4": "param_lc_translate_ep4",
+    "param-translate": "param_translate",
+    "param_translate": "param_translate",
+    "param-lc-translate-ep4": "param_translate",
+    "param_lc": "param_translate",
+    "param": "param_translate",
+    "param_lc_translate_ep4": "param_translate",
 }
 
 TRANSLATION_ENGINE_MAP = {
     "1": "indictrans3",
     "2": "indic_translate",
     "3": "llm_gemma",
-    "4": "param_lc_translate_ep4",
+    "4": "param_translate",
 }
 
 LEGACY_TRANSLATION_ENGINE_MAP = {
     "1": "indictrans2",
-    "3": "param_lc_translate_ep4",
+    "3": "param_translate",
     "5": "indictrans3",
     "8": "llm_gemma",
     "10": "indic_translate",
@@ -1013,7 +1057,9 @@ REVERSE_TRANSLATION_ENGINE_MAP["indictrans-3"] = "1"
 REVERSE_TRANSLATION_ENGINE_MAP["indictrans_3"] = "1"
 REVERSE_TRANSLATION_ENGINE_MAP["llm-gemma"] = "3"
 REVERSE_TRANSLATION_ENGINE_MAP["param"] = "4"
+REVERSE_TRANSLATION_ENGINE_MAP["param-translate"] = "4"
 REVERSE_TRANSLATION_ENGINE_MAP["param-lc-translate-ep4"] = "4"
+REVERSE_TRANSLATION_ENGINE_MAP["param_lc_translate_ep4"] = "4"
 REVERSE_TRANSLATION_ENGINE_MAP["param_lc"] = "4"
 
 TRANSLATION_ENGINE_LABELS = {
@@ -1022,8 +1068,10 @@ TRANSLATION_ENGINE_LABELS = {
     "indic-translate": "Indic-Translate",
     "llm_gemma": "LLM Gemma",
     "llm-gemma": "LLM Gemma",
-    "param_lc_translate_ep4": "Param LC Translate EP4",
-    "param": "Param LC Translate EP4",
+    "param_translate": "Param Translate",
+    "param-translate": "Param Translate",
+    "param_lc_translate_ep4": "Param Translate",
+    "param": "Param Translate",
 }
 
 
@@ -1126,16 +1174,14 @@ class TranslationEngineFactory:
         "indictrans2": lambda: GenericTranslationEngine("indictrans2"),
         "indic_translate": lambda: GenericTranslationEngine("indic_translate"),
         "llm_gemma": lambda: LlmGemmaTranslateEngine(),
-        "param_lc_translate_ep4": lambda: BharatGenTranslateEngine(
-            "param_lc_translate_ep4"
-        ),
+        "param_translate": lambda: BharatGenTranslateEngine("param-translate"),
     }
 
     @classmethod
     def create(cls, engine_name: str, **kwargs) -> TranslationEngine:
         """Create a translation engine instance dynamically.
 
-        :param engine_name: Name of the engine ('indictrans2', 'gemma', 'llm_gemma', 'param_lc_translate_ep4', 'translation_1b_exp_40', or any backend model)
+        :param engine_name: Name of the engine ('indictrans2', 'gemma', 'llm_gemma', 'param_translate', 'translation_1b_exp_40', or any backend model)
         :param kwargs: Additional arguments for the engine
         :return: Translation engine instance
         :raises: ValueError if engine name is not supported
@@ -1154,12 +1200,13 @@ class TranslationEngineFactory:
             return LlmGemmaTranslateEngine(**kwargs)
         if (
             engine_name == "bharatgen"
-            or engine_name in ("param_lc_translate_ep4", "translation_1b_exp_40")
+            or engine_name in ("param_translate", "param-translate", "param_lc_translate_ep4", "translation_1b_exp_40")
             or "param_lc" in engine_name
+            or "param_translate" in engine_name
             or "translation_1b" in engine_name
             or "bharatgen" in engine_name
         ):
-            model_name = "param_lc_translate_ep4" if engine_name == "bharatgen" else engine_name
+            model_name = "param-translate" if engine_name in ("bharatgen", "param_translate") else engine_name
             return BharatGenTranslateEngine(model_name, **kwargs)
         return GenericTranslationEngine(engine_name)
 
@@ -1178,6 +1225,50 @@ class TranslationEngineFactory:
         if not engine_name or engine_name in ["unsupported"]:
             return False
         return True
+
+
+SENTENCE_SPLIT_REGEX = re.compile(
+    r"((?<!\bMs\.)(?<!\bMrs\.)(?<!\bMr\.)(?<!\bDr\.)(?<!\bProf\.)(?<!\bSr\.)(?<!\bJr\.)(?<!\bNo\.)(?<!\bSt\.)(?<!\bSub\.)(?<!\bRs\.)(?<!\bRef\.)(?<!\bDept\.)(?<!\bGovt\.)(?<!\bFig\.)(?<!\bApprox\.)(?<!\betc\.)(?<!\b[A-Za-z]\.)(?<!\b\d\.)(?<!क्र\.)(?<!मी\.)(?<!ता\.)(?<!जि\.)(?<=[.!?।॥])\s+|\n+)",
+    re.IGNORECASE,
+)
+
+
+SCRIPT_RANGES = {
+    "ta": r"[\u0B80-\u0BFF]",  # Tamil
+    "te": r"[\u0C00-\u0C7F]",  # Telugu
+    "kn": r"[\u0C80-\u0CFF]",  # Kannada
+    "ml": r"[\u0D00-\u0D7F]",  # Malayalam
+    "hi": r"[\u0900-\u097F]",  # Hindi
+    "sa": r"[\u0900-\u097F]",  # Sanskrit
+    "bn": r"[\u0980-\u09FF]",  # Bengali
+    "gu": r"[\u0A80-\u0AFF]",  # Gujarati
+    "or": r"[\u0B00-\u0B7F]",  # Odia
+    "pa": r"[\u0A00-\u0A7F]",  # Punjabi / Gurmukhi
+    "ur": r"[\u0600-\u06FF]",  # Urdu / Arabic
+    "mr": r"[\u0900-\u097F]",  # Marathi
+}
+
+
+def is_matching_language(text: str, lang: str) -> bool:
+    """Check if the text segment matches the selected source language."""
+    if not text:
+        return False
+
+    lang = lang.lower()
+
+    if lang == "en":
+        if not any(c.isalpha() for c in text):
+            return False
+        if not re.search(r"[a-zA-Z]", text):
+            return False
+        if re.search(r"[\u0900-\u0D7F\u0600-\u06FF]", text):
+            return False
+        return True
+
+    if lang in SCRIPT_RANGES:
+        return bool(re.search(SCRIPT_RANGES[lang], text))
+
+    return any(c.isalpha() for c in text)
 
 
 def protect_dnt_and_math(text: str) -> tuple[str, dict[str, str]]:
@@ -1286,6 +1377,92 @@ def restore_dnt_and_math(text: str, dnt_map: dict[str, str]) -> str:
     return result
 
 
+def _translate_remaining_source_spans(
+    translated_text: str,
+    source_lang: str,
+    target_lang: str,
+    engine: TranslationEngine,
+    **kwargs,
+) -> str:
+    """Translate any leftover source-script phrases when translating to a different script."""
+    if not translated_text:
+        return translated_text
+
+    base_src = source_lang.split("_")[0].lower() if source_lang else ""
+    base_tgt = target_lang.split("_")[0].lower() if target_lang else ""
+    src_range = SCRIPT_RANGES.get(base_src)
+    tgt_range = SCRIPT_RANGES.get(base_tgt)
+
+    if not src_range or tgt_range == src_range or not re.search(src_range, translated_text):
+        return translated_text
+
+    span_pattern = re.compile(rf"{src_range}(?:[ \t,.\-/:]*{src_range})*")
+    matches = span_pattern.findall(translated_text)
+    if not matches:
+        return translated_text
+
+    unique_spans = list(dict.fromkeys(m for m in matches if m.strip()))
+    if not unique_spans:
+        return translated_text
+
+    try:
+        batch_resp = engine.translate(
+            "\n\n".join(unique_spans), source_lang, target_lang, **kwargs
+        )
+        batch_out = (batch_resp.translated_text or "") if batch_resp else ""
+        translated_parts = [p.strip() for p in batch_out.split("\n\n")]
+        if len(translated_parts) != len(unique_spans):
+            translated_parts = [p.strip() for p in batch_out.splitlines() if p.strip()]
+
+        if len(translated_parts) == len(unique_spans):
+            span_map = dict(zip(unique_spans, translated_parts))
+        else:
+            span_map = {}
+            for span in unique_spans:
+                resp = engine.translate(span, source_lang, target_lang, **kwargs)
+                if resp and resp.translated_text:
+                    span_map[span] = resp.translated_text.strip()
+
+        return span_pattern.sub(lambda m: span_map.get(m.group(0), m.group(0)), translated_text)
+    except Exception as e:
+        logging.warning(f"Remaining source-span translation pass failed: {e}")
+        return translated_text
+
+
+def _apply_local_glossaries(text: str, source_lang: str, target_lang: str, kwargs: dict) -> dict:
+    """Resolve the selected glossaries: local ones become ``glossary_terms`` (the
+    entries found in ``text``); names the local store doesn't have stay in
+    ``glossary`` for the remote translation service."""
+    try:
+        from kalanjiyam.utils import glossary as glossary_store
+
+        local, remote = glossary_store.split_selection(kwargs.get("glossary"), source_lang, target_lang)
+        if not local:
+            return kwargs
+        try:
+            from flask import current_app
+            limit = int(current_app.config.get("GLOSSARY_MAX_TERMS", 40))
+        except RuntimeError:
+            limit = 40
+        terms = glossary_store.find_terms(text, source_lang, target_lang, local, limit=limit)
+        kwargs = dict(kwargs)
+        kwargs["glossary_terms"] = terms
+        kwargs["glossary"] = ", ".join(remote) or None
+        logging.info(
+            "Glossary: %d local glossaries, %d terms matched, remote=%s",
+            len(local), len(terms), kwargs["glossary"],
+        )
+    except Exception as e:  # never let glossary problems break translation
+        logging.warning(f"Local glossary lookup failed: {e}")
+    return kwargs
+
+
+def _glossary_prompt_block(kwargs: dict) -> str:
+    from kalanjiyam.utils.glossary import format_terms_for_prompt
+
+    return format_terms_for_prompt(kwargs.get("glossary_terms") or [])
+
+
 def translate_text(text: str, source_lang: str, target_lang: str, engine_name: str = 'indictrans3', **kwargs) -> TranslationResponse:
     """Convenience function to translate text using the specified engine.
     
@@ -1310,8 +1487,18 @@ def translate_text(text: str, source_lang: str, target_lang: str, engine_name: s
         # Protect <dnt> blocks and math equations
         protected_text, dnt_map = protect_dnt_and_math(text)
 
-        engine = TranslationEngineFactory.create(engine_name, **kwargs)
+        if kwargs.get("glossary") and "glossary_terms" not in kwargs:
+            kwargs = _apply_local_glossaries(protected_text, source_lang, target_lang, kwargs)
+
+        # Glossary arguments are per-request: engine constructors don't accept them.
+        engine_kwargs = {k: v for k, v in kwargs.items() if k not in ("glossary", "glossary_terms")}
+        engine = TranslationEngineFactory.create(engine_name, **engine_kwargs)
         response = engine.translate(protected_text, source_lang, target_lang, **kwargs)
+
+        if response and response.translated_text:
+            response.translated_text = _translate_remaining_source_spans(
+                response.translated_text, source_lang, target_lang, engine, **kwargs
+            )
 
         latency_ms = round((time.time() - start_time) * 1000, 2)
         try:
@@ -1423,9 +1610,19 @@ def get_available_translation_engines() -> List[Dict[str, str]]:
             timeout = 5.0
             with httpx.Client(timeout=timeout, trust_env=False) as client:
                 response = client.get(url, headers=headers)
-            if response.status_code == 200:
-                resp_json = response.json()
-                models = resp_json.get("data", []) if isinstance(resp_json, dict) else resp_json
+                if response.status_code == 200:
+                    resp_json = response.json()
+                    models = resp_json.get("data", []) if isinstance(resp_json, dict) else resp_json
+                    from kalanjiyam.utils.ocr_client import _get_litellm_live_models
+                    root_base = base_url.rstrip("/")
+                    if root_base.endswith("/v1"):
+                        root_base = root_base[:-3]
+                    live_names = _get_litellm_live_models(client, root_base, headers)
+                    if live_names is not None:
+                        models = [
+                            m for m in models
+                            if (m.get("model_name", "") or m.get("id", "")) in live_names
+                        ]
                 for m in models:
                     # Use backend provided engine/label or derive intelligently
                     engine_val = m.get("engine")
@@ -1445,8 +1642,8 @@ def get_available_translation_engines() -> List[Dict[str, str]]:
                                     engine_val = "gemma"
                             elif "indic" in family_part.lower() and "translate" in family_part.lower():
                                 engine_val = "indic_translate"
-                            elif "param" in family_part.lower() or "bharatgen" in family_part.lower():
-                                engine_val = "param_lc_translate_ep4"
+                            elif ("param" in family_part.lower() and "thinking" not in family_part.lower()) or "bharatgen" in family_part.lower():
+                                engine_val = "param_translate"
                             else:
                                 engine_val = family_part.split('-')[0]
                         else:
@@ -1456,8 +1653,8 @@ def get_available_translation_engines() -> List[Dict[str, str]]:
                                 engine_val = "gemma_4_31b"
                             elif "indic" in name.lower() and "translate" in name.lower():
                                 engine_val = "indic_translate"
-                            elif "param" in name.lower() or "bharatgen" in name.lower():
-                                engine_val = "param_lc_translate_ep4"
+                            elif ("param" in name.lower() and "thinking" not in name.lower()) or "bharatgen" in name.lower():
+                                engine_val = "param_translate"
                             else:
                                 engine_val = "gemma" if "gemma" in name.lower() else name
                     else:
@@ -1478,73 +1675,108 @@ def get_available_translation_engines() -> List[Dict[str, str]]:
                             'indic-translate': 'Indic-Translate',
                             'llm_gemma': 'LLM Gemma',
                             'llm-gemma': 'LLM Gemma',
-                            'param_lc_translate_ep4': 'Param LC Translate EP4',
-                            'bharatgen_param': 'Param LC Translate EP4',
-                            'bharatgen-param': 'Param LC Translate EP4',
+                            'param_translate': 'Param Translate',
+                            'param-translate': 'Param Translate',
+                            'param_lc_translate_ep4': 'Param Translate',
+                            'bharatgen_param': 'Param Translate',
+                            'bharatgen-param': 'Param Translate',
                             'translation_1b_exp_40': 'Translation 1B Exp 40',
                         }
                         label_val = label_map.get(engine_val, engine_val.replace('_', ' ').replace('-', ' ').title())
+
+                    engine_val = normalize_translation_service_engine(engine_val)
 
                     if (
                         engine_val in SUPPORTED_TRANSLATION_ENGINES
                         and engine_val not in seen_engines
                     ):
+                        discovered_model = m.get("model_name", "") or m.get("id", "")
                         seen_engines[engine_val] = {
                             'value': engine_val,
                             'label': label_val,
-                            'model_name': m.get("model_name", "") or m.get("id", ""),
+                            'model_name': discovered_model,
                         }
+                        if engine_val == "llm_gemma" and discovered_model:
+                            import os
+                            if not os.environ.get("PYTEST_CURRENT_TEST"):
+                                chat_url = (
+                                    f"{base_url.rstrip('/')}/chat/completions"
+                                    if base_url.rstrip('/').endswith("/v1")
+                                    else f"{base_url.rstrip('/')}/v1/chat/completions"
+                                )
+                                _RESOLVED_GEMMA_TRANSLATION_MODELS[chat_url] = discovered_model
                 if seen_engines:
                     break
         except Exception as e:
             logging.warning(f"Failed to fetch translation models from {base_url}: {e}")
 
-    # Fallback to default remote engines if none discovered
-    if not seen_engines:
-        seen_engines['indictrans3'] = {
-            'value': 'indictrans3',
-            'label': 'IndicTrans v3',
-            'model_name': 'ai4bharat/indictrans3',
-        }
-        seen_engines['indic_translate'] = {
-            'value': 'indic_translate',
-            'label': 'Indic-Translate',
-            'model_name': 'bodhan-ai/indic-translate',
-        }
-        seen_engines['llm_gemma'] = {
-            'value': 'llm_gemma',
-            'label': 'LLM Gemma',
-            'model_name': 'gemma-4',
-        }
-        seen_engines['param_lc_translate_ep4'] = {
-            'value': 'param_lc_translate_ep4',
-            'label': 'Param LC Translate EP4',
-            'model_name': 'param_lc_translate_ep4',
+    # Check separate dedicated endpoints for llm_gemma and param_translate only if configured
+    def _is_endpoint_live(url: str, key: str = "") -> bool:
+        if not url:
+            return False
+        base = url.rstrip("/")
+        if base.endswith("/chat/completions"):
+            base = base[: -len("/chat/completions")]
+        elif base.endswith("/ocr"):
+            base = base[: -len("/ocr")]
+        models_url = f"{base}/models" if base.endswith("/v1") else f"{base}/v1/models"
+        req_headers = {}
+        if key and str(key).strip():
+            clean = str(key).strip().strip("'").strip('"')
+            req_headers["Authorization"] = f"Bearer {clean}"
+            req_headers["X-API-Key"] = clean
+        try:
+            with httpx.Client(timeout=3.0, trust_env=False) as client:
+                r = client.get(models_url, headers=req_headers)
+                return r.status_code == 200
+        except Exception:
+            return False
+
+    import os
+    gemma_url = (
+        (current_app.config.get("LLM_GEMMA_TRANSLATION_API_URL") if has_app_context() else None)
+        or os.environ.get("LLM_GEMMA_TRANSLATION_API_URL")
+        or ""
+    )
+    gemma_key = (
+        (current_app.config.get("LLM_GEMMA_TRANSLATION_API_KEY") if has_app_context() else None)
+        or os.environ.get("LLM_GEMMA_TRANSLATION_API_KEY")
+        or ""
+    )
+    if "llm_gemma" not in seen_engines and gemma_url and _is_endpoint_live(gemma_url, gemma_key):
+        seen_engines["llm_gemma"] = {
+            "value": "llm_gemma",
+            "label": "LLM Gemma",
+            "model_name": "gemma-4",
         }
 
-    # Add gemma-4 model
-    llm_gemma_model = {
-        'value': 'llm_gemma',
-        'label': 'LLM Gemma',
-        'model_name': 'gemma-4',
-    }
-    if llm_gemma_model['value'] not in seen_engines:
-        seen_engines[llm_gemma_model['value']] = llm_gemma_model
-
-    # Add BharatGen param model
-    param_model = {
-        'value': 'param_lc_translate_ep4',
-        'label': 'Param LC Translate EP4',
-        'model_name': 'param_lc_translate_ep4',
-    }
-    if param_model['value'] not in seen_engines:
-        seen_engines[param_model['value']] = param_model
+    bharatgen_url = (
+        (current_app.config.get("BHARATGEN_TRANSLATION_API_URL") if has_app_context() else None)
+        or os.environ.get("BHARATGEN_TRANSLATION_API_URL")
+        or ""
+    )
+    bharatgen_key = (
+        (
+            (current_app.config.get("BHARATGEN_TRANSLATION_API_KEY") or current_app.config.get("BHARATGEN_API_KEY"))
+            if has_app_context()
+            else None
+        )
+        or os.environ.get("BHARATGEN_TRANSLATION_API_KEY")
+        or os.environ.get("BHARATGEN_API_KEY")
+        or ""
+    )
+    if "param_translate" not in seen_engines and bharatgen_url and bharatgen_key and _is_endpoint_live(bharatgen_url, bharatgen_key):
+        seen_engines["param_translate"] = {
+            "value": "param_translate",
+            "label": "Param Translate",
+            "model_name": "param-translate",
+        }
 
     sort_order = {
         'indictrans3': 0,
         'indic_translate': 1,
         'llm_gemma': 2,
-        'param_lc_translate_ep4': 3,
+        'param_translate': 3,
     }
     sorted_choices = sorted(
         list(seen_engines.values()),

@@ -102,6 +102,19 @@
       </a>
     </div>
 
+    {% set source_meta = (project.extracted_metadata or {}).get('source_file', {}) %}
+    {% if source_meta.get('ocr_tokens_saved') and source_meta.get('extracted_pages_count', 0) > 0 %}
+      <div class="bg-sky-50 border border-sky-200 rounded-2xl p-4 my-4 text-sky-900 font-medium text-xs flex items-start gap-3">
+        <svg class="w-5 h-5 shrink-0 text-sky-600 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+        <div>
+          <p class="font-bold">{{ _('Machine-Readable PDF Text Already Extracted') }}</p>
+          <p class="text-sky-800/90 mt-0.5 leading-relaxed">
+            {{ _('%(extracted)s of %(total)s pages already have text and formatting extracted directly from the PDF (saving OCR tokens). Running Batch OCR below is optional and will create a separate OCR version on unedited pages if you prefer OCR.', extracted=source_meta.get('extracted_pages_count', 0), total=source_meta.get('total_pages', project.pages|length)) }}
+          </p>
+        </div>
+      </div>
+    {% endif %}
+
     {% if ocr_status == "unavailable" %}
       <div class="bg-red-50 border border-red-200 rounded-2xl p-4 my-4 text-red-700 font-medium text-xs flex items-center gap-3">
         <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>

@@ -191,7 +191,7 @@ def test_engine_aliases_map_service_ids():
     assert normalize_service_engine("sanskrit_manuscript") == "tesseract_manuscript"
     assert engine_for_service("gemma_ocr") == "gemma-ocr"
     assert engine_for_service("indic_ocr") == "indic-ocr"
-    assert engine_for_service("chandra") == "chandra"
+    assert engine_for_service("chandra") == "chandra-ocr"
     assert engine_for_service("tesseract_manuscript") == "sanskrit-manuscript"
     assert engine_for_service("dots_ocr") == "dots-ocr"
     assert normalize_engine("1") == "gemma_ocr"
@@ -671,6 +671,87 @@ def test_run_ocr_remote_chandra_infers_page_dimensions(flask_app, tmp_path):
         assert res.blocks[0]["type"] == "figure"
         # 100/1000 * 1200 = 120, 200/1000 * 1800 = 360, 500/1000 * 1200 = 600, 400/1000 * 1800 = 720
         assert res.blocks[0]["bbox"] == [120, 360, 600, 720]
+
+
+def test_build_ocr_prompt_instructs_form_underlines_and_structure():
+    from kalanjiyam.utils.ocr_client import _build_ocr_prompt
+
+    for model_id in ("gemma-4", "chandra-ocr", "dots-ocr", "other-model"):
+        prompt = _build_ocr_prompt(model_id)
+        assert "underscores" in prompt.lower()
+        assert "____" in prompt
+        assert "checkboxes" in prompt.lower()
+
+
+def test_parse_chandra_html_preserves_inline_styles_and_hr_underlines():
+    from kalanjiyam.utils.ocr_client import _parse_chandra_html
+
+    html = (
+        '<div data-bbox="50 50 900 150" data-label="Text">'
+        '<p><b>Name:</b> <hr/> <i>Date:</i> <u>____</u></p>'
+        '</div>'
+    )
+    blocks, _, _ = _parse_chandra_html(html, 1000, 1000)
+    assert blocks is not None
+    assert len(blocks) == 1
+    content = blocks[0]["content"]
+    assert "<b>Name:</b>" in content
+    assert "________" in content
+    assert "<i>Date:</i>" in content
+    assert "<u>____</u>" in content
+    assert "<p>" not in content
+
+
+def test_run_ocr_remote_gemma_404_falls_back_to_gemma_4_31b(flask_app, tmp_path):
+    """When gateway returns 404 model pool not found for gemma-4, retry with gemma-4-31b."""
+    from PIL import Image
+
+    img = tmp_path / "page.jpg"
+    Image.new("RGB", (1000, 2000), color="white").save(img)
+
+    with flask_app.app_context():
+        flask_app.config.update(
+            OCR_SERVICE_URL="http://host.docker.internal:18080/v1",
+            OCR_SERVICE_API_KEY="test-key",
+            OCR_SERVICE_TIMEOUT=30,
+        )
+
+        mock_ocr_resp = MagicMock()
+        mock_ocr_resp.status_code = 404
+        mock_ocr_resp.text = "Not Found"
+
+        mock_404_resp = MagicMock()
+        mock_404_resp.status_code = 404
+        mock_404_resp.text = '{"error":{"code":404,"message":"model pool not found"}}'
+        mock_404_resp.json.return_value = {"error": {"code": 404, "message": "model pool not found"}}
+
+        mock_chat_resp = MagicMock()
+        mock_chat_resp.status_code = 200
+        mock_chat_resp.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": '[{"type":"paragraph","bbox":[100,50,200,450],"text":"Hello"}]',
+                    }
+                }
+            ]
+        }
+
+        with patch("kalanjiyam.utils.ocr_client.httpx.Client") as client_cls:
+            client = client_cls.return_value.__enter__.return_value
+            client.post.side_effect = [mock_ocr_resp, mock_404_resp, mock_chat_resp]
+
+            from kalanjiyam.utils.ocr_client import run_ocr_remote
+
+            res = run_ocr_remote(img, "gemma_ocr", "sa")
+
+        assert res.text_content == "Hello"
+        assert res.blocks is not None
+        assert res.blocks[0]["bbox"] == [50, 200, 450, 400]
+        assert client.post.call_args_list[1][1]["json"]["model"] == "gemma-4"
+        assert client.post.call_args_list[2][1]["json"]["model"] == "gemma-4-31b"
+
 
 
 

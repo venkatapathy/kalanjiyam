@@ -59,7 +59,7 @@
 {% block content %}
 <div class="w-full mb-16" x-data="docxTranslateApp()">
 
-  <form action="{{ url_for('proofing.docx_translate') }}" method="POST" enctype="multipart/form-data" @submit.prevent="if (sourceLang === targetLang) { alert('{{ _("Source and Target languages must be different.") }}'); } else { $el.submit(); }">
+  <form action="{{ url_for('proofing.docx_translate') }}" method="POST" enctype="multipart/form-data" @submit.prevent="if (sourceLang === targetLang) { showToast('{{ _("Source and Target languages must be different.") }}'); } else { $el.submit(); }">
     {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endif %}
 
     <div class="space-y-6">
@@ -270,6 +270,8 @@ function docxTranslateApp() {
       return this.selectedGlossaries.includes('all') || this.selectedGlossaries.length > 3;
     },
     getGlossaryDisplayName(name) {
+      const entry = (this.allGlossaries || []).find(g => g.name === name && g.display_name);
+      if (entry) return entry.display_name;
       const lookup = {
         'agri': 'Agriculture',
         'mech': 'Mechanical',

@@ -233,27 +233,67 @@ def test_get_version_display_name(flask_app):
 
             # OCR engine formatting
             name_ocr = get_version_display_name("ocr:chandra")
-            assert "OCR 6" in str(name_ocr)
+            assert "OCR 3" in str(name_ocr)
 
             # Enhanced OCR masked display names
             name_enh = get_version_display_name("ocr:enhanced:chandra:document_cleanup")
-            assert "Enhanced OCR 6 (Document Cleanup)" in str(name_enh)
+            assert "Enhanced OCR 3 (Document Cleanup)" in str(name_enh)
 
-            name_enh_bg = get_version_display_name("ocr:enhanced:google:bg_clahe")
+            name_enh_bg = get_version_display_name("ocr:enhanced:gemma_ocr:bg_clahe")
             assert "Enhanced OCR 1 (BG + CLAHE)" in str(name_enh_bg)
 
             name_enh_dots = get_version_display_name("ocr:enhanced:dots_ocr:hybrid_binarization")
-            assert "Enhanced OCR 12 (Hybrid Binarization)" in str(name_enh_dots)
+            assert "Enhanced OCR 5 (Hybrid Binarization)" in str(name_enh_dots)
             
             # Legacy display names
             name_legacy = get_version_display_name("role:p1")
             assert "Legacy Consolidated P1" in str(name_legacy)
 
             # Translation display names
-            name_tr = get_version_display_name("translation:google:sa->en")
-            assert "Translation 6" in str(name_tr)
+            name_tr = get_version_display_name("translation:indictrans3:sa->en")
+            assert "Translation 1" in str(name_tr)
             assert "SA → EN" in str(name_tr)
 
-            name_tr_legacy = get_version_display_name("TR:google:sa->en")
-            assert "Translation 6" in str(name_tr_legacy)
+            name_tr_legacy = get_version_display_name("TR:indictrans3:sa->en")
+            assert "Translation 1" in str(name_tr_legacy)
             assert "SA → EN" in str(name_tr_legacy)
+
+            name_pdf = get_version_display_name("pdf:extracted")
+            assert "PDF Text Extraction" in str(name_pdf)
+
+
+def test_pdf_extracted_version_resolution_and_ocr_override(flask_app):
+    """Verify pdf:extracted loads by default and newer OCR or main overrides it cleanly."""
+    import datetime
+
+    with flask_app.app_context():
+        session = get_session()
+        project = session.query(db.Project).filter_by(slug="test-project").first()
+        page = db.Page(project_id=project.id, slug="test-pdf-ver-pytest", order=204, status_id=1)
+        session.add(page)
+        session.commit()
+
+        u_p1 = session.query(db.User).filter_by(username="u-basic").first()
+
+        try:
+            now = datetime.datetime.now(datetime.timezone.utc)
+            t1 = now - datetime.timedelta(hours=2)
+            t2 = now - datetime.timedelta(hours=1)
+
+            pv_pdf = db.PageVersion(page_id=page.id, version_key="pdf:extracted", version=1, updated_at=t1)
+            session.add(pv_pdf)
+            session.commit()
+
+            _, active_key = resolve_version_keys(u_p1, page)
+            assert active_key == "pdf:extracted"
+
+            # User runs OCR later -> newer OCR track becomes active while pdf:extracted stays in history
+            pv_ocr = db.PageVersion(page_id=page.id, version_key="ocr:gemma_ocr", version=1, updated_at=t2)
+            session.add(pv_ocr)
+            session.commit()
+
+            _, active_key = resolve_version_keys(u_p1, page)
+            assert active_key == "ocr:gemma_ocr"
+        finally:
+            session.delete(page)
+            session.commit()

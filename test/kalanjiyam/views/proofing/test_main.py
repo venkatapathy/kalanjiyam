@@ -1005,6 +1005,11 @@ def test_workspace_pagination_at_root_and_in_folders(superadmin_client):
     session = get_session()
     board = session.query(db.Board).first()
     board_id = board.id if board else 1
+    initial_root_resp = superadmin_client.get(
+        "/proofing/?per_page=2",
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    initial_root_count = int(initial_root_resp.headers.get("X-Total-Projects", "0"))
 
     # Create 5 root projects
     for i in range(5):
@@ -1051,29 +1056,31 @@ def test_workspace_pagination_at_root_and_in_folders(superadmin_client):
 
     session.commit()
 
-    # 1. Root pagination: total direct root projects should be 5 + 1 (existing test-project) = 6
+    # 1. Root pagination: total direct root projects should be initial + 5
+    expected_root_total = initial_root_count + 5
+    expected_root_pages = (expected_root_total + 1) // 2
     resp_root_p1 = superadmin_client.get(
         "/proofing/?per_page=2",
         headers={"X-Requested-With": "XMLHttpRequest"},
     )
     assert resp_root_p1.status_code == 200
-    assert resp_root_p1.headers.get("X-Total-Projects") == "6"
-    assert resp_root_p1.headers.get("X-Total-Pages") == "3"
+    assert resp_root_p1.headers.get("X-Total-Projects") == str(expected_root_total)
+    assert resp_root_p1.headers.get("X-Total-Pages") == str(expected_root_pages)
     assert resp_root_p1.headers.get("X-Current-Page") == "1"
     assert "Fiction" in resp_root_p1.text  # Subfolder listed
     assert "infinite-scroll-sentinel" in resp_root_p1.text
     assert "Load more" in resp_root_p1.text
 
     resp_root_p2 = superadmin_client.get(
-        "/proofing/?page=2&per_page=2&append=1",
+        f"/proofing/?page={expected_root_pages}&per_page=2&append=1",
         headers={"X-Requested-With": "XMLHttpRequest"},
     )
     assert resp_root_p2.status_code == 200
-    assert resp_root_p2.headers.get("X-Current-Page") == "2"
-    assert resp_root_p2.headers.get("X-Total-Projects") == "6"
-    assert resp_root_p2.headers.get("X-Total-Pages") == "3"
+    assert resp_root_p2.headers.get("X-Current-Page") == str(expected_root_pages)
+    assert resp_root_p2.headers.get("X-Total-Projects") == str(expected_root_total)
+    assert resp_root_p2.headers.get("X-Total-Pages") == str(expected_root_pages)
     assert "infinite-scroll-sentinel" not in resp_root_p2.text
-    assert "Root Book" in resp_root_p2.text
+    assert "Root Book" in resp_root_p1.text or "Root Book" in resp_root_p2.text
 
     # 2. Folder pagination: inside Fiction, 4 direct projects, subfolder Fantasy
     resp_fict_p1 = superadmin_client.get(
@@ -1160,3 +1167,214 @@ def test_project_stats_sql_aggregation(superadmin_client):
         assert "4 pages" in resp.text
         assert "50%" in resp.text
 
+
+def test_create_project_simple_pdf_defaults_to_auto_detect(moderator_client):
+    """Create-project renders no PDF extraction options and enqueues PDF uploads with task defaults."""
+    import io
+    from unittest.mock import Mock, patch
+
+    import kalanjiyam.database as db
+    import kalanjiyam.queries as q
+
+    session = q.get_session()
+    tenant = q.get_or_create_open_tenant()
+    user = session.query(db.User).filter_by(username="u-moderator").first()
+    user.organization_id = tenant.id
+    session.commit()
+
+    get_resp = moderator_client.get("/proofing/create-project")
+    assert get_resp.status_code == 200
+    assert b'name="pdf_extract_mode"' not in get_resp.data
+    assert b'name="pdf_preserve_formatting"' not in get_resp.data
+
+    with (
+        patch("kalanjiyam.utils.storage.LocalStorage.save"),
+        patch("kalanjiyam.tasks.projects.create_project.delay") as mock_task,
+    ):
+        mock_task.return_value = Mock(id="mock-simple-pdf", status="PENDING")
+        post_resp = moderator_client.post(
+            "/proofing/create-project",
+            data={
+                "pdf_source": "local",
+                "local_title": "Simple PDF Upload",
+                "license": "public",
+                "local_file": (io.BytesIO(b"%PDF-1.4 dummy"), "simple.pdf"),
+            },
+            content_type="multipart/form-data",
+        )
+        assert post_resp.status_code == 200
+        mock_task.assert_called_once()
+        kwargs = mock_task.call_args[1]
+        assert "pdf_extract_mode" not in kwargs
+        assert "pdf_extract_options" not in kwargs
+
+    with (
+        patch("kalanjiyam.utils.storage.LocalStorage.save"),
+        patch("kalanjiyam.tasks.projects.create_batch_pdf_projects.apply_async") as mock_batch_task,
+    ):
+        mock_batch_task.return_value = Mock(id="mock-simple-batch-pdf", status="PENDING")
+        batch_resp = moderator_client.post(
+            "/proofing/create-project",
+            data={
+                "pdf_source": "local",
+                "license": "public",
+                "local_file": [
+                    (io.BytesIO(b"%PDF-1.4 dummy 1"), "simple_batch_one.pdf"),
+                    (io.BytesIO(b"%PDF-1.4 dummy 2"), "simple_batch_two.pdf"),
+                ],
+            },
+            content_type="multipart/form-data",
+        )
+        assert batch_resp.status_code == 200
+        mock_batch_task.assert_called_once()
+        batch_kwargs = mock_batch_task.call_args.kwargs["kwargs"]
+        assert "pdf_extract_mode" not in batch_kwargs
+        assert "pdf_extract_options" not in batch_kwargs
+
+
+
+def _post_pdf(client, title, filename="book.pdf"):
+    import io
+
+    return client.post(
+        "/proofing/create-project",
+        data={
+            "pdf_source": "local",
+            "local_title": title,
+            "license": "public",
+            "local_file": (io.BytesIO(b"%PDF-1.4 dummy"), filename),
+        },
+        content_type="multipart/form-data",
+    )
+
+
+def _assign_moderator_org():
+    import kalanjiyam.database as db
+    import kalanjiyam.queries as q
+
+    session = q.get_session()
+    user = session.query(db.User).filter_by(username="u-moderator").first()
+    user.organization_id = q.get_or_create_open_tenant().id
+    session.commit()
+
+
+def test_create_project_double_submit_queues_one_task(moderator_client):
+    """The project row does not exist yet, so only the claim can stop the second."""
+    from unittest.mock import Mock, patch
+
+    _assign_moderator_org()
+    with (
+        patch("kalanjiyam.utils.storage.LocalStorage.save") as mock_save,
+        patch("kalanjiyam.tasks.projects.create_project.delay") as mock_task,
+    ):
+        mock_task.return_value = Mock(id="mock-double", status="PENDING")
+        _post_pdf(moderator_client, "Double Submit")
+        resp = _post_pdf(moderator_client, "Double Submit")
+
+    assert b"is already being created" in resp.data
+    mock_task.assert_called_once()
+    # The second upload must not overwrite the file that the first task reads.
+    mock_save.assert_called_once()
+
+
+def test_create_project_releases_claim_if_not_queued(
+    moderator_client, slug_claim_store
+):
+    from unittest.mock import patch
+
+    import pytest
+
+    _assign_moderator_org()
+    with patch(
+        "kalanjiyam.utils.storage.LocalStorage.save", side_effect=OSError("disk full")
+    ):
+        with pytest.raises(OSError):
+            _post_pdf(moderator_client, "Failed Save")
+    assert slug_claim_store.data == {}
+
+
+def test_create_project_accepts_bare_pdf_filename(moderator_client):
+    from unittest.mock import Mock, patch
+
+    _assign_moderator_org()
+    with (
+        patch("kalanjiyam.utils.storage.LocalStorage.save"),
+        patch("kalanjiyam.tasks.projects.create_project.delay") as mock_task,
+    ):
+        mock_task.return_value = Mock(id="mock-bare", status="PENDING")
+        _post_pdf(moderator_client, "Bare Filename", filename=".pdf")
+    assert mock_task.call_args.kwargs["pdf_key"].endswith("source.pdf")
+
+
+def test_create_project_batch_numbers_unnamed_files_past_conflicts(moderator_client):
+    """Unnamed files take the next free number, whatever is holding the others."""
+    import io
+    from unittest.mock import Mock, patch
+
+    import kalanjiyam.database as db
+    import kalanjiyam.queries as q
+    from kalanjiyam.utils.slug_claims import claim_slug
+
+    _assign_moderator_org()
+    session = q.get_session()
+    board = db.Board(title="unnamed batch board")
+    session.add(board)
+    session.flush()
+    existing = db.Project(slug="project-1", display_title="Project 1")
+    existing.board_id = board.id
+    session.add(existing)
+    session.commit()
+    assert claim_slug("project-2")  # Another upload is creating this one.
+
+    try:
+        with (
+            patch("kalanjiyam.utils.storage.LocalStorage.save"),
+            patch(
+                "kalanjiyam.tasks.projects.create_batch_pdf_projects.apply_async"
+            ) as mock_task,
+        ):
+            mock_task.return_value = Mock(id="mock-unnamed", status="PENDING")
+            moderator_client.post(
+                "/proofing/create-project",
+                data={
+                    "pdf_source": "local",
+                    "license": "public",
+                    "local_file": [
+                        (io.BytesIO(b"%PDF-1.4 a"), ".pdf"),
+                        (io.BytesIO(b"%PDF-1.4 b"), "___.pdf"),
+                        (io.BytesIO(b"%PDF-1.4 c"), "Project 3.pdf"),
+                    ],
+                },
+                content_type="multipart/form-data",
+            )
+        data = mock_task.call_args.kwargs["kwargs"]["projects_data"]
+        assert [d["slug"] for d in data] == ["project-4", "project-5", "project-3"]
+        assert data[0]["display_title"] == "Project 4"
+    finally:
+        session = q.get_session()
+        session.delete(session.query(db.Project).filter_by(slug="project-1").one())
+        session.commit()
+
+
+def test_create_project_form_errors_are_toasts(moderator_client):
+    resp = _post_pdf(moderator_client, "")
+    assert b'["Please provide a title for your document or images."]' in resp.data
+    assert b'<template id="toast-error">' in resp.data
+    assert b"list-disc pl-5" not in resp.data
+
+
+def test_create_project_status_hides_internal_errors(client):
+    from unittest.mock import Mock, patch
+
+    cases = [
+        (RuntimeError("psycopg2 secret detail"), b"Something went wrong"),
+        (ValueError("Readable problem"), b"Readable problem"),
+    ]
+    for exc, expected in cases:
+        with patch(
+            "kalanjiyam.tasks.projects.create_project.AsyncResult",
+            return_value=Mock(info=exc, status="FAILURE"),
+        ):
+            resp = client.get("/proofing/status/some-task")
+        assert expected in resp.data
+        assert b"psycopg2" not in resp.data

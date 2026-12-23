@@ -55,6 +55,20 @@ Patch standards:
 
 - Reviewers will respond generally within 24 hours
 
+### PR description rules
+
+These rules apply to every PR, including small ones and those from interns. The
+[PR template](.github/pull_request_template.md) has a section for each:
+
+1. **What did you change?** List every change in the PR. If something is in the
+   diff, it should be in the description.
+2. **Why did you change it?** Explain the problem or request behind the change,
+   and link the issue if there is one.
+3. **What does it affect, and how did you test it?** Say what will behave
+   differently and how you checked it. Add screenshots for UI changes.
+
+Reviewers will send back PRs that leave any of these blank.
+
 ### Setting up your dev environment
 
 Our [technical documentation][docs] will help you build Kalanjiyam on your local

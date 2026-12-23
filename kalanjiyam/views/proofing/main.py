@@ -36,6 +36,11 @@ from kalanjiyam.tasks import PRIORITY_BATCH, PRIORITY_LOW
 from kalanjiyam.tasks import projects as project_tasks
 from kalanjiyam.utils import project_utils
 from kalanjiyam.utils.quotas import ensure_storage_quota_for_user
+from kalanjiyam.utils.slug_claims import (
+    claim_slug_for_request,
+    hand_off_claims,
+    release_unused_claims,
+)
 from kalanjiyam.views.proofing.decorators import moderator_required
 
 bp = Blueprint("proofing", __name__)
@@ -54,9 +59,17 @@ ALLOWED_EXTENSIONS = {".pdf", ".docx", ".doc", ".jpg", ".jpeg", ".png", ".webp"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
+def _file_suffix(filename: str) -> str:
+    """Return the lowercase extension, treating a bare ".pdf" as an extension too."""
+    path = Path(filename)
+    if path.suffix:
+        return path.suffix.lower()
+    return path.name.lower() if path.name.startswith(".") else ""
+
+
 def _is_allowed_document_file(filename: str) -> bool:
     """True iff we accept this type of document/image upload."""
-    return Path(filename).suffix.lower() in ALLOWED_EXTENSIONS
+    return _file_suffix(filename) in ALLOWED_EXTENSIONS
 
 
 def _natural_sort_key(s: str):
@@ -75,6 +88,11 @@ def _filename_to_project_title(filename: str, fallback_index: int = 1) -> str:
     if base:
         return base
     return f"Project {fallback_index}"
+
+
+def _has_usable_name(filename: str) -> bool:
+    """False for names like ".pdf" or "___.pdf" that cannot name a project."""
+    return bool(slugify(re.sub(r"\.[^/.]+$", "", filename.strip())))
 
 
 def _escape_like(value: str) -> str:
@@ -133,10 +151,10 @@ def _required_if_local_title(message: str):
             raw_files = request.files.getlist("local_file")
             uploaded = [f for f in raw_files if f and getattr(f, "filename", None)]
             is_multi_image = len(uploaded) > 1 and all(
-                Path(f.filename).suffix.lower() in IMAGE_EXTENSIONS for f in uploaded
+                _file_suffix(f.filename) in IMAGE_EXTENSIONS for f in uploaded
             )
             is_multi_pdf = len(uploaded) > 1 and all(
-                Path(f.filename).suffix.lower() == ".pdf" for f in uploaded
+                _file_suffix(f.filename) == ".pdf" for f in uploaded
             )
             # If multiple images and group_images is unchecked, or multiple PDFs, title is not required
             group_images = is_group_images_enabled(request.form)
@@ -1214,6 +1232,7 @@ def editor_guide():
 
 
 @bp.route("/create-project", methods=["GET", "POST"])
+@release_unused_claims()
 def create_project():
     if (
         not current_app.config.get("ENABLE_GUEST_ACCESS", True)
@@ -1326,8 +1345,16 @@ def create_project():
         import uuid
 
         import redis
+        from flask_wtf.csrf import validate_csrf
+        from wtforms import ValidationError
 
         from kalanjiyam.tasks.translation import run_docx_translation
+
+        if current_app.config.get("WTF_CSRF_ENABLED", True):
+            try:
+                validate_csrf(request.form.get("csrf_token"))
+            except ValidationError:
+                abort(400, description=_l("Invalid CSRF token."))
 
         file = request.files.get("local_file")
         if not file or not file.filename:
@@ -1335,9 +1362,23 @@ def create_project():
             return _render_create_project()
 
         filename = file.filename
-        if Path(filename).suffix not in (".docx", ".doc"):
+        if _file_suffix(filename) not in (".docx", ".doc"):
             flash(_l("Please upload a Word document (.docx)."), "error")
             return _render_create_project()
+
+        file.stream.seek(0, 2)
+        file_size = file.stream.tell()
+        file.stream.seek(0)
+        if current_user.is_authenticated:
+            ensure_storage_quota_for_user(current_user, file_size)
+        else:
+            from kalanjiyam.utils.rate_limit import log_usage_action
+
+            log_usage_action(
+                "create_project",
+                ip_address=request.remote_addr,
+                fingerprint_id=request.cookies.get("device_fingerprint"),
+            )
 
         source_lang = request.form.get("source_lang", "sa")
         target_lang = request.form.get("target_lang", "en")
@@ -1460,10 +1501,10 @@ def create_project():
 
         is_multiple = len(uploaded_files) > 1
         all_are_images = all(
-            Path(f.filename).suffix.lower() in IMAGE_EXTENSIONS for f in uploaded_files
+            _file_suffix(f.filename) in IMAGE_EXTENSIONS for f in uploaded_files
         )
         all_are_pdfs = all(
-            Path(f.filename).suffix.lower() == ".pdf" for f in uploaded_files
+            _file_suffix(f.filename) == ".pdf" for f in uploaded_files
         )
 
         if is_multiple and not all_are_images and not all_are_pdfs:
@@ -1481,7 +1522,7 @@ def create_project():
         is_uploaded_docx = (
             (not is_image_upload)
             and (not is_batch_pdf_upload)
-            and Path(first_filename).suffix.lower() in (".docx", ".doc")
+            and _file_suffix(first_filename) in (".docx", ".doc")
         )
 
         group_images = (
@@ -1512,9 +1553,29 @@ def create_project():
         else:
             conflicts = []
             seen_slugs = set()
+            named_slugs = {
+                slugify(_filename_to_project_title(f.filename, fallback_index=0))
+                for f in uploaded_files
+                if _has_usable_name(f.filename)
+            }
             for idx, f in enumerate(uploaded_files, start=1):
-                p_title = _filename_to_project_title(f.filename, fallback_index=idx)
-                p_slug = slugify(p_title) or f"project-{idx}"
+                if _has_usable_name(f.filename):
+                    p_title = _filename_to_project_title(f.filename, fallback_index=idx)
+                    p_slug = slugify(p_title)
+                else:
+                    # The user did not choose this name, so number past any
+                    # conflict instead of skipping the file.
+                    n = idx
+                    while (
+                        f"project-{n}" in named_slugs | seen_slugs
+                        or session.query(db.Project)
+                        .filter_by(slug=f"project-{n}")
+                        .first()
+                        or not claim_slug_for_request(f"project-{n}")
+                    ):
+                        n += 1
+                    p_title, p_slug = f"Project {n}", f"project-{n}"
+
                 if p_slug in seen_slugs:
                     conflicts.append(f'"{p_title}" (duplicate in upload)')
                 elif session.query(db.Project).filter_by(slug=p_slug).first():
@@ -1612,6 +1673,24 @@ def create_project():
                     user_organizations=user_organizations,
                 )
 
+        # The project row is only created once processing finishes, so claim the
+        # slug before writing files that a concurrent upload would share.
+        claimed_slugs = (
+            [p_slug for _, p_slug, _ in batch_projects_preview]
+            if is_batch_mode
+            else [slug or "project"]
+        )
+        for claimed_slug in claimed_slugs:
+            if not claim_slug_for_request(claimed_slug):
+                flash(
+                    _l(
+                        'Project "%(title)s" is already being created. Please wait for it to finish or choose a different title.',
+                        title=claimed_slug if is_batch_mode else title,
+                    ),
+                    "error",
+                )
+                return _render_create_project()
+
         # Save the original file so that it can be processed/downloaded later.
         from kalanjiyam.utils.storage import (
             get_storage,
@@ -1637,7 +1716,7 @@ def create_project():
                 )
                 image_keys = []
                 for idx, img_file in enumerate(sorted_images, start=1):
-                    ext = Path(img_file.filename).suffix.lower() or ".jpg"
+                    ext = _file_suffix(img_file.filename) or ".jpg"
                     staged_name = f"{idx}{ext}"
                     img_key = project_raw_image_key(
                         slug, staged_name, org_slug=org_slug
@@ -1648,7 +1727,7 @@ def create_project():
             else:
                 batch_projects_data = []
                 for p_title, p_slug, img_file in batch_projects_preview:
-                    ext = Path(img_file.filename).suffix.lower() or ".jpg"
+                    ext = _file_suffix(img_file.filename) or ".jpg"
                     staged_name = f"1{ext}"
                     img_key = project_raw_image_key(
                         p_slug, staged_name, org_slug=org_slug
@@ -1814,6 +1893,7 @@ def create_project():
                     folder=folder_val,
                     tags=tags_val,
                 )
+        hand_off_claims()
 
         from kalanjiyam.utils.user_tasks import add_user_task, get_user_identifier
 
@@ -1826,7 +1906,10 @@ def create_project():
                     task_type="create_project",
                     project_slug="",
                     project_title=f"{len(batch_pdf_projects_data)} PDF Projects",
-                    extra_info={"total_projects": len(batch_pdf_projects_data)},
+                    extra_info={
+                        "total_projects": len(batch_pdf_projects_data),
+                        "claimed_slugs": claimed_slugs,
+                    },
                 )
             elif is_image_upload and not group_images:
                 add_user_task(
@@ -1835,7 +1918,10 @@ def create_project():
                     task_type="create_project",
                     project_slug="",
                     project_title=f"{len(batch_projects_data)} Projects",
-                    extra_info={"total_projects": len(batch_projects_data)},
+                    extra_info={
+                        "total_projects": len(batch_projects_data),
+                        "claimed_slugs": claimed_slugs,
+                    },
                 )
             else:
                 add_user_task(
@@ -1844,6 +1930,7 @@ def create_project():
                     task_type="create_project",
                     project_slug=slug,
                     project_title=title,
+                    extra_info={"claimed_slugs": claimed_slugs},
                 )
 
         if is_batch_pdf_upload:
@@ -1882,6 +1969,7 @@ def create_project_status(task_id):
 
     info = r.info or {}
     error = None
+    generic_error = _l("Something went wrong while creating your project.")
     doc_type = "pdf"
     if isinstance(info, dict):
         doc_type = info.get("doc_type", "pdf")
@@ -1889,11 +1977,13 @@ def create_project_status(task_id):
     if isinstance(info, Exception):
         current = total = percent = 0
         slug = None
-        error = str(info)
+        # Our own validation errors are readable; anything else is internal detail,
+        # which the worker has already logged.
+        error = str(info) if type(info) is ValueError else generic_error
     elif r.status == "FAILURE":
         current = total = percent = 0
         slug = None
-        error = str(info) if info else "An error occurred during project creation."
+        error = generic_error
     else:
         current = info.get("current", 100)
         total = info.get("total", 100)
@@ -2131,7 +2221,7 @@ def talk():
     ]
 
     # FIXME: optimize this once we have a higher thread volume.
-    all_threads = [(p, t) for p in projects for t in p.board.threads]
+    all_threads = [(p, t) for p in projects if p.board for t in p.board.threads]
     all_threads.sort(key=lambda x: x[1].updated_at, reverse=True)
 
     return render_template("proofing/talk.html", all_threads=all_threads)
@@ -2214,7 +2304,7 @@ def docx_translate():
             )
 
         filename = file.filename
-        if Path(filename).suffix not in (".docx", ".doc"):
+        if _file_suffix(filename) not in (".docx", ".doc"):
             flash(_l("Please upload a Word document (.docx)."), "error")
             return render_template(
                 "proofing/docx-translate.html", engines=engines, languages=languages

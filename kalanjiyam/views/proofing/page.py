@@ -35,28 +35,24 @@ from kalanjiyam.utils import project_utils
 from kalanjiyam.utils.assets import get_page_image_filepath
 from kalanjiyam.utils.diff import revision_diff
 from kalanjiyam.utils.ocr_persist import ocr_response_to_api_dict
-from kalanjiyam.utils.page_document import PageDocument, document_for_revision
+from kalanjiyam.utils.page_document import HTML_TAG_SPLIT_RE, PageDocument, document_for_revision
 from kalanjiyam.utils.quotas import (
     add_storage_usage_for_project,
-    consume_ocr_credit_for_project,
-    consume_translation_credit_for_project,
-    ensure_ocr_quota_for_project,
     ensure_storage_quota_for_user,
-    ensure_translation_quota_for_project,
+    reserved_ocr_credit,
+    reserved_translation_credit,
 )
 from kalanjiyam.utils.revisions import EditError, add_revision, parse_document_field
-from kalanjiyam.utils.translation_engine import translate_text
+from kalanjiyam.utils.translation_engine import (
+    SENTENCE_SPLIT_REGEX,
+    is_matching_language as _is_matching_language,
+    translate_text,
+)
 from kalanjiyam.views.api import bp as api
 from kalanjiyam.views.proofing.decorators import p2_required
 
 bp = Blueprint("page", __name__)
 logger = logging.getLogger(__name__)
-
-
-
-SENTENCE_SPLIT_REGEX = re.compile(
-    r"((?<!\bMs\.)(?<!\bMr\.)(?<!\bDr\.)(?<!\bProf\.)(?<!\bSr\.)(?<!\bJr\.)(?<=[.!?।॥])\s+|\n+)"
-)
 
 
 @bp.before_request
@@ -223,7 +219,7 @@ def resolve_version_keys(user, page) -> tuple:
             "TR:"
         ):
             return 4
-        elif v.version_key.startswith("ocr:"):
+        elif v.version_key.startswith("ocr:") or v.version_key == "pdf:extracted":
             return 5
         elif v.version_key.startswith("chat-structure:"):
             return 6
@@ -304,6 +300,7 @@ def get_version_display_name(version_key: str) -> str:
                 "sharpen": _l("Sharpen"),
                 "text_enhancement": _l("Text Enhancement"),
                 "hybrid_binarization": _l("Hybrid Binarization"),
+                "bleed_through": _l("Show-through Removal"),
                 "hybrid": _l("Hybrid Binarization"),
             }
             profile_label = profile_map.get(
@@ -368,6 +365,8 @@ def get_version_display_name(version_key: str) -> str:
             engine=real_label,
             languages=lang_display,
         )
+    elif version_key == "pdf:extracted":
+        return _l("PDF Text Extraction")
     elif version_key.startswith("chat-structure:"):
         return _l("Structure Extraction")
     return version_key
@@ -1347,9 +1346,9 @@ def ocr(project_slug, page_slug):
     image_path = get_page_image_filepath(project_slug, page_slug)
 
     try:
-        ensure_ocr_quota_for_project(project_)
-        ocr_response = run_ocr(image_path, engine_name=engine, language=language)
-        consume_ocr_credit_for_project(project_)
+        acting_user_id = current_user.id if current_user.is_authenticated else None
+        with reserved_ocr_credit(project_, user_id=acting_user_id):
+            ocr_response = run_ocr(image_path, engine_name=engine, language=language)
 
         # Extract visual elements if blocks are returned
         if ocr_response.blocks and image_path:
@@ -1747,17 +1746,17 @@ def enhanced_ocr(project_slug, page_slug):
         abort(404, description=_l("Page source image not found."))
 
     try:
-        ensure_ocr_quota_for_project(project_)
-        ocr_response = run_enhanced_ocr(
-            image_path,
-            engine_name=engine,
-            profile=profile,
-            language=language,
-            line_segmentation=line_segmentation,
-            upscale=upscale,
-            upscale_factor=upscale_factor,
-        )
-        consume_ocr_credit_for_project(project_)
+        acting_user_id = current_user.id if current_user.is_authenticated else None
+        with reserved_ocr_credit(project_, user_id=acting_user_id):
+            ocr_response = run_enhanced_ocr(
+                image_path,
+                engine_name=engine,
+                profile=profile,
+                language=language,
+                line_segmentation=line_segmentation,
+                upscale=upscale,
+                upscale_factor=upscale_factor,
+            )
 
         # Extract visual elements if blocks are returned
         if ocr_response.blocks and image_path:
@@ -1966,6 +1965,8 @@ def preview_enhancement(project_slug, page_slug):
     project_ = q.project(project_slug)
     if not project_:
         abort(404, description=_l("Project not found."))
+    if not q.user_can_view_proofing_project(current_user, project_):
+        abort(403)
 
     profile = request.args.get("enhancement") or request.args.get(
         "profile", "hybrid_binarization"
@@ -2073,6 +2074,8 @@ def replace_page_image(project_slug, page_slug):
     project_ = q.project(project_slug)
     if not project_:
         abort(404, description=_l("Project not found."))
+    if not q.user_can_view_proofing_project(current_user, project_):
+        abort(403)
 
     page_ = q.page(project_.id, page_slug)
     if not page_:
@@ -2086,6 +2089,8 @@ def replace_page_image(project_slug, page_slug):
 
     data = request.get_json(silent=True) or request.form or request.values
     action = data.get("action", "replace")
+    if request.method == "GET" and action != "status":
+        abort(405)
 
     if action == "status":
         has_backup = storage.exists(master_key)
@@ -2202,49 +2207,6 @@ def replace_page_image(project_slug, page_slug):
         abort(500, description=_l("Image replacement failed: %(error)s", error=str(e)))
 
 
-def _is_matching_language(text: str, lang: str) -> bool:
-    """Check if the text segment matches the selected source language."""
-    import re
-
-    # Clean text to get only letters/alphabetic content.
-    # If no alphabetic chars, return False.
-    if not any(c.isalpha() for c in text):
-        return False
-
-    lang = lang.lower()
-
-    # 1. English
-    if lang == "en":
-        # Must contain Latin characters
-        if not re.search(r"[a-zA-Z]", text):
-            return False
-        # Must not contain Indic script characters (Devanagari, Tamil, etc.) or Arabic/Urdu script.
-        if re.search(r"[\u0900-\u0D7F\u0600-\u06FF]", text):
-            return False
-        return True
-
-    # Script ranges maps for other supported source languages
-    script_ranges = {
-        "ta": r"[\u0B80-\u0BFF]",  # Tamil
-        "te": r"[\u0C00-\u0C7F]",  # Telugu
-        "kn": r"[\u0C80-\u0CFF]",  # Kannada
-        "ml": r"[\u0D00-\u0D7F]",  # Malayalam
-        "hi": r"[\u0900-\u097F]",  # Hindi
-        "sa": r"[\u0900-\u097F]",  # Sanskrit
-        "bn": r"[\u0980-\u09FF]",  # Bengali
-        "gu": r"[\u0A80-\u0AFF]",  # Gujarati
-        "or": r"[\u0B00-\u0B7F]",  # Odia
-        "pa": r"[\u0A00-\u0A7F]",  # Punjabi / Gurmukhi
-        "ur": r"[\u0600-\u06FF]",  # Urdu / Arabic
-        "mr": r"[\u0900-\u097F]",  # Marathi
-    }
-
-    if lang in script_ranges:
-        return bool(re.search(script_ranges[lang], text))
-
-    return True
-
-
 def _clean_translation_input(text: str) -> str:
     """Clean translation input text by replacing &nbsp; and \xa0 with normal spaces and stripping."""
     if not text:
@@ -2264,12 +2226,90 @@ def _clean_translation_output(text: str) -> str:
     from kalanjiyam.utils.translation_engine import clean_translation_preambles
 
     cleaned = clean_translation_preambles(text)
+    # Strip any stray segment markers before normalizing whitespace
+    cleaned = re.sub(r"\[\[/?SEG_\d+\]\]", "", cleaned)
     # Remove any stray &nbsp; or &nbsp;; or & nbsp;; or \xa0 resulting from translation
     cleaned = re.sub(r"&\s*nbsp\s*;*", " ", cleaned)
     cleaned = cleaned.replace("\xa0", " ")
     # Normalize multiple consecutive spaces to a single space
     cleaned = re.sub(r" +", " ", cleaned)
     return cleaned.strip()
+
+
+def _batch_translate_segments(
+    texts_to_translate: list[str],
+    source_lang: str,
+    target_lang: str,
+    engine: str,
+    glossary: str = None,
+) -> list[str]:
+    """Translate multiple segments in one call, using explicit markers for LLM engines."""
+    from kalanjiyam.utils.translation_engine import (
+        BharatGenTranslateEngine,
+        LlmGemmaTranslateEngine,
+        TranslationEngineFactory,
+    )
+
+    try:
+        is_llm = isinstance(
+            TranslationEngineFactory.create(engine),
+            (LlmGemmaTranslateEngine, BharatGenTranslateEngine),
+        )
+    except Exception:
+        is_llm = False
+
+    use_markers = is_llm and len(texts_to_translate) > 1
+    if use_markers:
+        joined_text = "\n\n".join(
+            f"[[SEG_{idx}]]\n{t}\n[[/SEG_{idx}]]"
+            for idx, t in enumerate(texts_to_translate)
+        )
+    else:
+        joined_text = "\n\n".join(texts_to_translate)
+
+    trans_kwargs = {"glossary": glossary} if glossary else {}
+    translation_response = translate_text(
+        joined_text, source_lang, target_lang, engine, **trans_kwargs
+    )
+    raw_output = translation_response.translated_text or ""
+
+    if use_markers:
+        extracted_map: dict[int, str] = {}
+        for idx in range(len(texts_to_translate)):
+            match = re.search(
+                rf"\[\[SEG_{idx}\]\]\s*([\s\S]*?)\s*\[\[/SEG_{idx}\]\]",
+                raw_output,
+            )
+            if match:
+                extracted_map[idx] = _clean_translation_output(match.group(1))
+
+        if extracted_map:
+            results = []
+            for idx, orig in enumerate(texts_to_translate):
+                if idx in extracted_map:
+                    results.append(extracted_map[idx])
+                else:
+                    resp = translate_text(
+                        orig, source_lang, target_lang, engine, **trans_kwargs
+                    )
+                    results.append(_clean_translation_output(resp.translated_text))
+            return results
+
+        # Never leak raw [[SEG_i]] markers into fallback splitting
+        raw_output = re.sub(r"\[\[/?SEG_\d+\]\]", "", raw_output)
+
+    translated_segments = [
+        _clean_translation_output(seg) for seg in raw_output.split("\n\n")
+    ]
+    if len(translated_segments) != len(texts_to_translate):
+        translated_segments = [
+            _clean_translation_output(s)
+            for s in re.split(r"\n+", raw_output)
+            if s.strip()
+        ]
+    if len(translated_segments) != len(texts_to_translate):
+        raise ValueError("Mismatched translated segments count in batch translation")
+    return translated_segments
 
 
 def _translate_html_content(
@@ -2285,7 +2325,7 @@ def _translate_html_content(
     protected_html, dnt_map = protect_dnt_and_math(html)
 
     # Split by HTML tags
-    parts = re.split(r"(<[^>]+>)", protected_html)
+    parts = HTML_TAG_SPLIT_RE.split(protected_html)
     for i in range(len(parts)):
         # Even indices are text content, odd indices are tags
         if i % 2 == 0:
@@ -2316,50 +2356,24 @@ def _translate_html_content(
 
                     if texts_to_translate:
                         try:
-                            # Batch translate all matching segments by joining them with double newlines
-                            joined_text = "\n\n".join(texts_to_translate)
-                            trans_kwargs = {}
-                            if glossary:
-                                trans_kwargs["glossary"] = glossary
-                            translation_response = translate_text(
-                                joined_text,
+                            translated_segments = _batch_translate_segments(
+                                texts_to_translate,
                                 source_lang,
                                 target_lang,
                                 engine,
-                                **trans_kwargs,
+                                glossary=glossary,
                             )
-                            # Split back the translated segments
-                            translated_segments = [
-                                _clean_translation_output(seg)
-                                for seg in translation_response.translated_text.split(
-                                    "\n\n"
-                                )
-                            ]
-
-                            # If count doesn't match, try splitting by single/consecutive newlines
-                            if len(translated_segments) != len(texts_to_translate):
-                                translated_segments = [
-                                    _clean_translation_output(s)
-                                    for s in re.split(
-                                        r"\n+", translation_response.translated_text
-                                    )
-                                    if s.strip()
+                            for idx, translated_segment in zip(
+                                indices_to_translate, translated_segments
+                            ):
+                                sub_text = subparts[idx]
+                                leading_ws = sub_text[
+                                    : len(sub_text) - len(sub_text.lstrip())
                                 ]
-
-                            if len(translated_segments) == len(texts_to_translate):
-                                for idx, translated_segment in zip(
-                                    indices_to_translate, translated_segments
-                                ):
-                                    sub_text = subparts[idx]
-                                    leading_ws = sub_text[
-                                        : len(sub_text) - len(sub_text.lstrip())
-                                    ]
-                                    trailing_ws = sub_text[len(sub_text.rstrip()) :]
-                                    subparts[idx] = (
-                                        f"{leading_ws}{translated_segment}{trailing_ws}"
-                                    )
-                            else:
-                                raise ValueError("Mismatched translated segments count")
+                                trailing_ws = sub_text[len(sub_text.rstrip()) :]
+                                subparts[idx] = (
+                                    f"{leading_ws}{translated_segment}{trailing_ws}"
+                                )
                         except Exception as batch_err:
                             logging.warning(
                                 f"Batched translation failed ({batch_err}), falling back to sequential."
@@ -2414,7 +2428,7 @@ def _translate_blocks(
             blocks_parsed.append(None)
             continue
 
-        parts = re.split(r"(<[^>]+>)", content)
+        parts = HTML_TAG_SPLIT_RE.split(content)
         block_parts_structure = []
 
         for part_idx in range(len(parts)):
@@ -2461,30 +2475,13 @@ def _translate_blocks(
 
     # Attempt batched translation in a single call
     try:
-        joined_text = "\n\n".join(texts_to_translate)
-        trans_kwargs = {}
-        if glossary:
-            trans_kwargs["glossary"] = glossary
-        translation_response = translate_text(
-            joined_text, source_lang, target_lang, engine, **trans_kwargs
+        translated_segments = _batch_translate_segments(
+            texts_to_translate,
+            source_lang,
+            target_lang,
+            engine,
+            glossary=glossary,
         )
-        translated_segments = [
-            _clean_translation_output(seg)
-            for seg in translation_response.translated_text.split("\n\n")
-        ]
-
-        # Fallback to single newlines if count doesn't match
-        if len(translated_segments) != len(texts_to_translate):
-            translated_segments = [
-                _clean_translation_output(s)
-                for s in re.split(r"\n+", translation_response.translated_text)
-                if s.strip()
-            ]
-
-        if len(translated_segments) != len(texts_to_translate):
-            raise ValueError(
-                "Mismatched translated segments count in batch translation"
-            )
 
         # Apply translations back to parsed structures
         for target, translated in zip(translation_targets, translated_segments):
@@ -2594,22 +2591,23 @@ def translate(project_slug, page_slug):
                 )
             )
 
-            if has_content:
-                ensure_translation_quota_for_project(project_)
+            if not has_content:
+                abort(400, description=_l("No content to translate"))
 
-            if blocks:
-                _translate_blocks(
-                    blocks, source_lang, target_lang, engine, glossary=glossary
-                )
-            elif "content" in doc_data:
-                content = doc_data["content"]
-                if content and content.strip():
-                    doc_data["content"] = _translate_html_content(
-                        content, source_lang, target_lang, engine, glossary=glossary
+            acting_user_id = current_user.id if current_user.is_authenticated else None
+            with reserved_translation_credit(project_, user_id=acting_user_id):
+                if blocks:
+                    _translate_blocks(
+                        blocks, source_lang, target_lang, engine, glossary=glossary
                     )
+                elif "content" in doc_data:
+                    content = doc_data["content"]
+                    if content and content.strip():
+                        doc_data["content"] = _translate_html_content(
+                            content, source_lang, target_lang, engine, glossary=glossary
+                        )
 
             if has_content:
-                consume_translation_credit_for_project(project_)
 
                 # Create PageVersion and Revision
                 version_key = f"translation:{engine}:{source_lang}->{target_lang}"
@@ -2814,11 +2812,11 @@ def translate(project_slug, page_slug):
             return existing_translation.content
 
         # Perform translation preserving HTML tags
-        ensure_translation_quota_for_project(project_)
-        translated_text = _translate_html_content(
-            revision.content, source_lang, target_lang, engine, glossary=glossary
-        )
-        consume_translation_credit_for_project(project_)
+        acting_user_id = current_user.id if current_user.is_authenticated else None
+        with reserved_translation_credit(project_, user_id=acting_user_id):
+            translated_text = _translate_html_content(
+                revision.content, source_lang, target_lang, engine, glossary=glossary
+            )
 
         # Save translation to database
         from kalanjiyam import consts
@@ -2940,7 +2938,7 @@ def upload_image(project_slug, page_slug):
         from kalanjiyam.utils.storage import editor_image_key, get_storage
 
         get_storage().save(editor_image_key(project_slug, unique_filename), file.stream)
-        add_storage_usage_for_project(project_slug)
+        add_storage_usage_for_project(project_slug, delta_bytes=file_size)
 
         # Generate URL for the image
         # Use the site blueprint to serve images
@@ -2956,29 +2954,51 @@ def upload_image(project_slug, page_slug):
 
 @api.route("/glossaries", methods=["GET"])
 def get_glossaries():
-    """Proxy available glossaries from the external translation service."""
+    """Glossaries for the translate forms: the local store (GLOSSARY_DIR) plus
+    whatever the external translation service offers. Local entries win when a
+    name exists in both for the same language pair."""
     import httpx
 
-    base_url = current_app.config.get("TRANSLATION_SERVICE_URL", "").rstrip("/")
-    if not base_url:
-        return jsonify([])
-    api_key = current_app.config.get("TRANSLATION_SERVICE_API_KEY", "")
-    headers = {"X-API-Key": api_key} if api_key else {}
+    from kalanjiyam.utils.glossary import list_glossaries
+
     try:
-        with httpx.Client(timeout=5.0) as client:
-            resp = client.get(f"{base_url}/glossaries", headers=headers)
-        if resp.status_code == 200:
-            return jsonify(resp.json())
-        else:
-            current_app.logger.warning(
-                f"Translation service glossaries returned status {resp.status_code}: {resp.text}"
-            )
-            return jsonify([])
+        local = list_glossaries()
     except Exception as e:
-        current_app.logger.error(
-            f"Failed to fetch glossaries from translation service: {e}"
-        )
-        return jsonify([])
+        current_app.logger.error(f"Failed to list local glossaries: {e}")
+        local = []
+
+    remote = []
+    base_url = current_app.config.get("TRANSLATION_SERVICE_URL", "").rstrip("/")
+    if base_url:
+        api_key = current_app.config.get("TRANSLATION_SERVICE_API_KEY", "")
+        headers = {"X-API-Key": api_key} if api_key else {}
+        try:
+            with httpx.Client(timeout=5.0) as client:
+                resp = client.get(f"{base_url}/glossaries", headers=headers)
+            if resp.status_code == 200 and isinstance(resp.json(), list):
+                remote = resp.json()
+            else:
+                current_app.logger.warning(
+                    f"Translation service glossaries returned status {resp.status_code}: {resp.text}"
+                )
+        except Exception as e:
+            current_app.logger.error(
+                f"Failed to fetch glossaries from translation service: {e}"
+            )
+
+    if not local:
+        return jsonify(remote)
+    seen = {
+        (g["name"], g["source_language_code"], g["target_language_code"]) for g in local
+    }
+    merged = local + [
+        g
+        for g in remote
+        if isinstance(g, dict)
+        and (g.get("name"), g.get("source_language_code"), g.get("target_language_code"))
+        not in seen
+    ]
+    return jsonify(merged)
 
 
 @api.route("/versions/<project_slug>/<page_slug>/", methods=["GET"])

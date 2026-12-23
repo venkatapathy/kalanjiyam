@@ -458,7 +458,7 @@ def test_translate_api_with_masked_numeric_engine(rama_client):
             translated_text="नमस्ते दुनिया",
             source_language="en",
             target_language="hi",
-            engine="indictrans2",
+            engine="indictrans3",
         )
 
         payload = {
@@ -470,21 +470,21 @@ def test_translate_api_with_masked_numeric_engine(rama_client):
                 }
             ]
         }
-        # Pass engine="1" (numeric masked key for indictrans2)
+        # Pass engine="1" (numeric masked key for indictrans3)
         r = rama_client.post(
             "/api/translate/test-project/1/?source_lang=en&target_lang=hi&engine=1",
             json=payload,
         )
         assert r.status_code == 200
-        # Check that translate_text received the canonical engine name "indictrans2"
+        # Check that translate_text received the canonical engine name "indictrans3"
         mock_translate.assert_called_once_with(
-            "Hello world.", "en", "hi", "indictrans2"
+            "Hello world.", "en", "hi", "indictrans3"
         )
 
         # Check version key created is canonical
         pv = (
             session.query(db.PageVersion)
-            .filter_by(page_id=1, version_key="translation:indictrans2:en->hi")
+            .filter_by(page_id=1, version_key="translation:indictrans3:en->hi")
             .first()
         )
         assert pv is not None
@@ -493,43 +493,43 @@ def test_translate_api_with_masked_numeric_engine(rama_client):
 def test_get_version_display_name_translation():
     from kalanjiyam.views.proofing.page import get_version_display_name
 
-    # IndicTrans v2 is mapped to 1
+    # IndicTrans v3 is mapped to 1
     assert (
-        str(get_version_display_name("translation:indictrans2:sa->en"))
+        str(get_version_display_name("translation:indictrans3:sa->en"))
         == "Translation 1 (SA → EN)"
     )
-    # Gemma is mapped to 2
+    # LLM Gemma is mapped to 3
     assert (
-        str(get_version_display_name("translation:gemma:en->hi"))
-        == "Translation 2 (EN → HI)"
+        str(get_version_display_name("translation:llm_gemma:en->hi"))
+        == "Translation 3 (EN → HI)"
     )
-    # Param LC Translate is mapped to 3
+    # Param LC Translate is mapped to 4
     assert (
         str(get_version_display_name("translation:param_lc_translate_ep4:en->ta"))
-        == "Translation 3 (EN → TA)"
-    )
-    # Translation 1B Exp 40 is mapped to 4
-    assert (
-        str(get_version_display_name("translation:translation_1b_exp_40:en->ta"))
         == "Translation 4 (EN → TA)"
     )
-    # Gemma 4 31B is mapped to 9
+    # Legacy unmapped engines display label
+    assert (
+        str(get_version_display_name("translation:indictrans2:sa->en"))
+        == "Translation: Indictrans2 (SA → EN)"
+    )
+    # Gemma 4 31B falls back to label
     assert (
         str(get_version_display_name("translation:gemma_4_31b:en->ta"))
-        == "Translation 9 (EN → TA)"
+        == "Translation: Gemma 4 31B (EN → TA)"
     )
     assert (
         str(get_version_display_name("translation:gemma-4-31b:en->ta"))
-        == "Translation 9 (EN → TA)"
+        == "Translation: Gemma 4 31B (EN → TA)"
     )
-    # Indic-Translate is mapped to 10
+    # Indic-Translate is mapped to 2
     assert (
         str(get_version_display_name("translation:indic_translate:en->ta"))
-        == "Translation 10 (EN → TA)"
+        == "Translation 2 (EN → TA)"
     )
     assert (
         str(get_version_display_name("translation:indic-translate:en->ta"))
-        == "Translation 10 (EN → TA)"
+        == "Translation 2 (EN → TA)"
     )
 
 
@@ -541,6 +541,140 @@ def test_api_page_versions(rama_client):
     assert "target_version_key" in data
     assert "active_version_key" in data
     assert isinstance(data["available_versions"], list)
+
+
+def test_translate_api_preserves_angle_bracket_placeholders(rama_client):
+    from unittest.mock import patch
+    from kalanjiyam.utils.translation_engine import TranslationResponse
+    from kalanjiyam.queries import get_session
+    import kalanjiyam.database as db
+
+    session = get_session()
+    session.query(db.Translation).delete()
+    session.query(db.Revision).filter(db.Revision.id > 1).delete()
+    session.commit()
+
+    with patch("kalanjiyam.views.proofing.page.translate_text") as mock_translate:
+        mock_translate.return_value = TranslationResponse(
+            translated_text="हस्ताक्षर: <बाहरी परीक्षक का नाम>",
+            source_language="en",
+            target_language="hi",
+            engine="indictrans3",
+        )
+
+        payload = {
+            "blocks": [
+                {
+                    "id": "b1",
+                    "type": "paragraph",
+                    "content": "Sign: <Name of External Examiner>",
+                }
+            ]
+        }
+        r = rama_client.post(
+            "/api/translate/test-project/1/?source_lang=en&target_lang=hi&engine=indictrans3",
+            json=payload,
+        )
+        assert r.status_code == 200
+        data = r.get_json()
+        assert data["blocks"][0]["content"] == "हस्ताक्षर: <बाहरी परीक्षक का नाम>"
+        mock_translate.assert_called_once_with(
+            "Sign: <Name of External Examiner>", "en", "hi", "indictrans3"
+        )
+
+        pv = (
+            session.query(db.PageVersion)
+            .filter_by(page_id=1, version_key="translation:indictrans3:en->hi")
+            .first()
+        )
+        assert pv is not None
+        assert pv.revisions[0].content == "हस्ताक्षर: <बाहरी परीक्षक का नाम>"
+
+
+def test_translate_api_llm_uses_segment_markers_to_prevent_drift(rama_client):
+    from unittest.mock import patch
+    from kalanjiyam.utils.translation_engine import TranslationResponse
+    from kalanjiyam.queries import get_session
+    import kalanjiyam.database as db
+
+    session = get_session()
+    session.query(db.Translation).delete()
+    session.query(db.Revision).filter(db.Revision.id > 1).delete()
+    session.commit()
+
+    with patch("kalanjiyam.views.proofing.page.translate_text") as mock_translate:
+        mock_translate.return_value = TranslationResponse(
+            translated_text=(
+                "[[SEG_0]]\nप्रति\n[[/SEG_0]]\n\n"
+                "[[SEG_1]]\nप्रिय प्रा. ____,\n[[/SEG_1]]"
+            ),
+            source_language="en",
+            target_language="mr",
+            engine="llm_gemma",
+        )
+
+        payload = {
+            "blocks": [
+                {"id": "b1", "type": "paragraph", "content": "To"},
+                {"id": "b2", "type": "paragraph", "content": "Dear Prof. ____,"},
+            ]
+        }
+        r = rama_client.post(
+            "/api/translate/test-project/1/?source_lang=en&target_lang=mr&engine=llm_gemma",
+            json=payload,
+        )
+        assert r.status_code == 200
+        data = r.get_json()
+        assert data["blocks"][0]["content"] == "प्रति"
+        assert data["blocks"][1]["content"] == "प्रिय प्रा. ____,"
+        sent_text = mock_translate.call_args[0][0]
+        assert "[[SEG_0]]\nTo\n[[/SEG_0]]" in sent_text
+        assert "[[SEG_1]]\nDear Prof. ____,\n[[/SEG_1]]" in sent_text
+
+
+def test_translate_api_llm_partial_segment_markers_never_leak(rama_client):
+    from unittest.mock import patch
+    from kalanjiyam.utils.translation_engine import TranslationResponse
+    from kalanjiyam.queries import get_session
+    import kalanjiyam.database as db
+
+    session = get_session()
+    session.query(db.Translation).delete()
+    session.query(db.Revision).filter(db.Revision.id > 1).delete()
+    session.commit()
+
+    with patch("kalanjiyam.views.proofing.page.translate_text") as mock_translate:
+        # Batch response omits SEG_1 marker; should preserve SEG_0 and translate SEG_1 individually
+        mock_translate.side_effect = [
+            TranslationResponse(
+                translated_text="[[SEG_0]]\nप्रति\n[[/SEG_0]]",
+                source_language="en",
+                target_language="mr",
+                engine="llm_gemma",
+            ),
+            TranslationResponse(
+                translated_text="प्रिय प्रा. ____,",
+                source_language="en",
+                target_language="mr",
+                engine="llm_gemma",
+            ),
+        ]
+
+        payload = {
+            "blocks": [
+                {"id": "b1", "type": "paragraph", "content": "To"},
+                {"id": "b2", "type": "paragraph", "content": "Dear Prof. ____,"},
+            ]
+        }
+        r = rama_client.post(
+            "/api/translate/test-project/1/?source_lang=en&target_lang=mr&engine=llm_gemma",
+            json=payload,
+        )
+        assert r.status_code == 200
+        data = r.get_json()
+        assert data["blocks"][0]["content"] == "प्रति"
+        assert data["blocks"][1]["content"] == "प्रिय प्रा. ____,"
+        assert mock_translate.call_count == 2
 
 
 

@@ -56,9 +56,36 @@ export function parseDocument(raw) {
   return data;
 }
 
+// Known HTML/Kalanjiyam tags so literal angle-bracket text like "<Name of External Examiner>"
+// is not stripped or parsed as markup.
+const HTML_TAG_PATTERN =
+  '<!--[\\s\\S]*?-->|' +
+  '</?(?:a|abbr|b|blockquote|body|br|caption|center|code|col|colgroup|dd|del|div|dl|dnt|dt|' +
+  'em|figcaption|figure|font|h[1-6]|head|hr|html|i|img|ins|kbd|li|mark|math|math-field|' +
+  'ol|p|pre|q|s|samp|small|span|strike|strong|sub|sup|table|tbody|td|tfoot|th|thead|tr|tt|u|ul)' +
+  '(?:\\s*/?>|\\s+[^>]*=[^>]*>)';
+const HTML_TAG_RE = new RegExp(HTML_TAG_PATTERN, 'gi');
+const HTML_TAG_SPLIT_RE = new RegExp(`(${HTML_TAG_PATTERN})`, 'gi');
+
+export function escapeNonHtmlAngles(text) {
+  if (!text || (!text.includes('<') && !text.includes('>'))) return text;
+  const parts = String(text).split(HTML_TAG_SPLIT_RE);
+  for (let i = 0; i < parts.length; i += 2) {
+    parts[i] = parts[i].replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  return parts.join('');
+}
+
 function stripHtml(html) {
   if (!html) return '';
-  return html.replace(/<[^>]*>/g, '');
+  return html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(HTML_TAG_RE, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
 }
 
 export function documentToPlainText(doc) {
@@ -212,11 +239,12 @@ export function documentToFlowHtml(doc) {
   );
   const parts = [];
   blocks.forEach((block) => {
-    if (SKIP_BLOCK_TYPES.has(block.type)) return;
     const content = String(block.content || '').trim();
+    const isImageFigure = block.type === 'figure' && /<img[\s>]/i.test(content);
+    if (SKIP_BLOCK_TYPES.has(block.type) && !isImageFigure) return;
     if (!content && block.type !== 'table') return;
     if (doc.content_format === 'html') {
-      parts.push(content);
+      parts.push(escapeNonHtmlAngles(content));
       return;
     }
     if (block.type === 'table' || /<table[\s>]/i.test(content) || isMarkdownTable(content)) {
@@ -228,7 +256,7 @@ export function documentToFlowHtml(doc) {
     const tag = BLOCK_TYPE_TO_TAG[block.type] ?? 'p';
     const wrappedContent = autoWrapMath(content);
     const text = isRichFormat || /<img[\s>]/i.test(wrappedContent)
-      ? wrappedContent.replace(/\n/g, '<br>')
+      ? escapeNonHtmlAngles(wrappedContent).replace(/\n/g, '<br>')
       : wrappedContent
           .replace(/&/g, '&amp;')
           .replace(/</g, '&lt;')
@@ -253,9 +281,12 @@ function elementText(el) {
  * one. Word spans are dropped on edit — they no longer align with the text. */
 function inheritBlock(prev, content, type, order) {
   const edited = prev.manually_edited || normalizeUnicodeText(prev.content || '').trim() !== content;
+  const resolvedType = (prev.type === 'table' || (prev.type === 'figure' && /<img[\s>]/i.test(content)))
+    ? prev.type
+    : type;
   return {
     ...prev,
-    type: prev.type === 'table' ? 'table' : type,
+    type: resolvedType,
     reading_order: order,
     content,
     manually_edited: edited,
@@ -298,7 +329,11 @@ export function blocksFromFlowHtml(html, previousBlocks = [], format = 'blocks')
     const plainText = elementText(el);
     if (!plainText && !hasImage) return;
     const content = tag === 'img' ? el.outerHTML : el.innerHTML;
-    const type = (tag === 'h1' || tag === 'h2') ? 'heading' : tag === 'h3' ? 'subheading' : 'paragraph';
+    const type = (tag === 'h1' || tag === 'h2')
+      ? 'heading'
+      : tag === 'h3'
+        ? 'subheading'
+        : (hasImage && !plainText ? 'figure' : 'paragraph');
     parsed.push({ kind: type, content: content, blockId });
   });
   parsed.forEach((p) => {
@@ -731,4 +766,62 @@ export function plainTextToHtmlTable(text) {
   });
   html += '</table>';
   return html;
+}
+
+export function resolveVerticalOverlaps(rects, options = {}) {
+  if (!Array.isArray(rects) || !rects.length) return [];
+
+  const minGap = options.minGap ?? 2;
+  const overlapEps = options.overlapEps ?? 0.5;
+  const hOverlapRatio = options.hOverlapRatio ?? 0.05;
+
+  const normalized = rects.map((r) => {
+    const [rawX1, rawY1, rawX2, rawY2] = r;
+    const x1 = Math.min(rawX1, rawX2);
+    const x2 = Math.max(rawX1, rawX2);
+    const y1 = Math.min(rawY1, rawY2);
+    const y2 = Math.max(rawY1, rawY2);
+    return [x1, y1, x2, y2];
+  });
+
+  const order = normalized
+    .map((_, idx) => idx)
+    .sort((a, b) => normalized[a][1] - normalized[b][1] || normalized[a][0] - normalized[b][0] || a - b);
+
+  const resolved = new Array(normalized.length);
+  const placed = [];
+
+  for (const idx of order) {
+    let [x1, y1, x2, y2] = normalized[idx];
+    const h = y2 - y1;
+    const w = x2 - x1;
+
+    if (w > 0 && h > 0) {
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const [px1, py1, px2, py2] of placed) {
+          const pw = px2 - px1;
+          if (pw <= 0) continue;
+          const minW = Math.min(w, pw);
+          const hOverlap = Math.min(x2, px2) - Math.max(x1, px1);
+          const hThresh = Math.min(minW * 0.5, Math.max(2, minW * hOverlapRatio));
+          if (hOverlap <= hThresh) continue;
+          if (y1 < py2 - overlapEps && y2 > py1 + overlapEps) {
+            y1 = py2 + minGap;
+            y2 = y1 + h;
+            changed = true;
+          }
+        }
+      }
+    }
+
+    const box = [x1, y1, x2, y2];
+    resolved[idx] = box;
+    if (w > 0 && h > 0) {
+      placed.push(box);
+    }
+  }
+
+  return resolved;
 }

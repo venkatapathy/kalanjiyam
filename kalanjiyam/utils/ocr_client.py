@@ -24,6 +24,25 @@ from kalanjiyam.utils.text_utils import normalize_unicode_text
 logger = logging.getLogger(__name__)
 
 
+class OcrRateLimitError(RuntimeError):
+    """The OCR service rejected the request with HTTP 429; safe to retry later."""
+
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _ocr_http_error(message: str, response) -> RuntimeError:
+    """Build the exception for a failed OCR response, typed if rate limited."""
+    if response.status_code != 429:
+        return RuntimeError(message)
+    try:
+        retry_after = float(response.headers.get("Retry-After"))
+    except (TypeError, ValueError):
+        retry_after = None
+    return OcrRateLimitError(message, retry_after=retry_after)
+
+
 def _box_from_item(item: dict) -> tuple[float, float, float, float, str] | None:
     """Parse one Surya/OCR box dict (x1/y1 keys or bbox array)."""
     text = str(normalize_unicode_text(item.get("text") or item.get("label") or ""))
@@ -182,6 +201,97 @@ def _get_ocr_service_targets() -> list[tuple[str, str]]:
     return targets
 
 
+_LITELLM_LIVE_CACHE: dict[str, tuple[float, set[str] | None]] = {}
+_AVAILABLE_MODELS_CACHE: dict[str, tuple[float, list[str]]] = {}
+_RESOLVED_GEMMA_OCR_MODEL: dict[str, str] = {}
+_LITELLM_CACHE_TTL = 60.0
+
+
+def _is_gemma_model_id(model_id: str) -> bool:
+    return model_id == "llm-gemma" or model_id.startswith("gemma-4")
+
+
+def _pick_gemma_model_id(raw_ids: list[str]) -> str:
+    if "gemma-4" in raw_ids:
+        return "gemma-4"
+    if "gemma-4-31b" in raw_ids:
+        return "gemma-4-31b"
+    candidates = [mid for mid in raw_ids if mid.startswith("gemma-4")]
+    if candidates:
+        non_hosted = [mid for mid in candidates if not mid.endswith("-hosted")]
+        return non_hosted[0] if non_hosted else candidates[0]
+    return "gemma-4"
+
+
+def _resolve_gemma_ocr_model(clean_base: str) -> str:
+    import os
+
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        if clean_base in _RESOLVED_GEMMA_OCR_MODEL:
+            return _RESOLVED_GEMMA_OCR_MODEL[clean_base]
+        cached = _AVAILABLE_MODELS_CACHE.get(clean_base)
+        if cached and (time.monotonic() - cached[0]) < _LITELLM_CACHE_TTL:
+            return _pick_gemma_model_id(cached[1])
+    return "gemma-4"
+
+
+def _get_litellm_live_models(
+    client: httpx.Client, root_base: str, headers: dict
+) -> set[str] | None:
+    """Return live model names from LiteLLM /model/info + /health, or None if not LiteLLM."""
+    import os
+    import time
+
+    use_cache = not os.environ.get("PYTEST_CURRENT_TEST")
+    now = time.monotonic()
+    if use_cache and root_base in _LITELLM_LIVE_CACHE:
+        ts, cached = _LITELLM_LIVE_CACHE[root_base]
+        if now - ts < _LITELLM_CACHE_TTL:
+            return cached
+
+    live_names: set[str] | None = None
+    try:
+        info_resp = client.get(f"{root_base}/model/info", headers=headers)
+        if info_resp.status_code == 200:
+            info_data = info_resp.json().get("data", [])
+            if isinstance(info_data, list):
+                id_to_name = {}
+                all_names = set()
+                for entry in info_data:
+                    if not isinstance(entry, dict):
+                        continue
+                    mname = entry.get("model_name")
+                    if mname:
+                        all_names.add(mname)
+                    mid = (entry.get("model_info") or {}).get("id")
+                    if mid and mname:
+                        id_to_name[mid] = mname
+                live_names = all_names
+
+                try:
+                    health_resp = client.get(f"{root_base}/health", headers=headers)
+                    if health_resp.status_code == 200:
+                        health_json = health_resp.json()
+                        healthy = health_json.get("healthy_endpoints")
+                        if isinstance(healthy, list):
+                            healthy_names = set()
+                            for ep in healthy:
+                                if not isinstance(ep, dict):
+                                    continue
+                                resolved = id_to_name.get(ep.get("model_id"))
+                                if resolved:
+                                    healthy_names.add(resolved)
+                            live_names = healthy_names
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    if use_cache:
+        _LITELLM_LIVE_CACHE[root_base] = (now, live_names)
+    return live_names
+
+
 def get_available_engines() -> dict:
     """Ping the OCR service and return which engines are ready.
 
@@ -214,8 +324,15 @@ def get_available_engines() -> dict:
                 if response.status_code in (404, 405):
                     models_resp = client.get(f"{clean_base}/v1/models", headers=headers)
                     if models_resp.status_code == 200:
+                        import os
+
                         data = models_resp.json().get("data", [])
                         raw_ids = [m.get("id", "") for m in data if isinstance(m, dict)]
+                        live_names = _get_litellm_live_models(client, clean_base, headers)
+                        if live_names is not None:
+                            raw_ids = [mid for mid in raw_ids if mid in live_names]
+                        if not os.environ.get("PYTEST_CURRENT_TEST"):
+                            _AVAILABLE_MODELS_CACHE[clean_base] = (time.monotonic(), raw_ids)
                         engines = []
                         for mid in raw_ids:
                             norm = normalize_service_engine(mid)
@@ -346,7 +463,7 @@ def _parse_chandra_html(
             class_str = (" ".join(classes) if isinstance(classes, list) else str(classes)).lower()
             tag_name = el.name.lower()
 
-            if tag_name in ("figure", "img"):
+            if tag_name in ("figure", "img") or el.find(["img", "picture", "svg"]):
                 btype = "figure"
             elif any(w in label for w in ("image", "figure", "picture", "photo", "illustration", "diagram", "graphic", "drawing")):
                 btype = "figure"
@@ -382,9 +499,15 @@ def _parse_chandra_html(
                     caption_val = cap_tag.get_text().strip()
                 content = str(img_tag) if img_tag else el.get_text().strip()
             else:
-                for br in el.find_all(["br", "hr"]):
+                for br in el.find_all("br"):
                     br.replace_with("\n")
-                content = el.get_text().strip()
+                for hr in el.find_all("hr"):
+                    hr.replace_with("________")
+                _inline_tags = {"b", "strong", "i", "em", "u", "s", "sup", "sub"}
+                for child_tag in list(el.find_all(True)):
+                    if child_tag.name.lower() not in _inline_tags:
+                        child_tag.unwrap()
+                content = el.decode_contents().strip()
 
             block_id = f"b{i+1:03d}"
             block_entry = {
@@ -573,6 +696,59 @@ def _parse_vlm_json_blocks(
     return blocks, boxes, full_text
 
 
+_OCR_STRUCTURE_AND_FORMS_RULES = (
+    "Preserve the exact document structure, headings, paragraphs, tables, lists, indentation, and line breaks. "
+    "For forms, certificates, and applications: strictly preserve all blank fill-in lines, underlines, dotted/dashed lines, "
+    "and signature lines verbatim using underscores (e.g., '____' matching the visual length of the blank—never omit or collapse blank lines); "
+    "preserve field labels, colons, numbering, and checkboxes ('[ ]' or '[x]'). "
+    "Preserve inline text emphasis (<b>, <i>, <u>) where present."
+)
+
+
+def _build_ocr_prompt(model_id: str) -> str:
+    """Build the structure- and form-preserving OCR prompt for a vision LLM."""
+    if _is_gemma_model_id(model_id):
+        return (
+            "Perform optical character recognition (OCR) on this image. Detect all text blocks, tables, and visual elements (figures/pictures/images). "
+            f"Extract all text verbatim. {_OCR_STRUCTURE_AND_FORMS_RULES} "
+            "Output as a JSON array of objects with keys: \"type\" (paragraph, heading, table, or figure), "
+            "\"bbox\" ([ymin, xmin, ymax, xmax] in 0-1000 normalized scale), and \"text\" (leave empty for figures/images). "
+            "Output ONLY valid JSON without any markdown formatting or commentary."
+        )
+    if model_id in ("chandra", "chandra-ocr"):
+        return (
+            "OCR this image to HTML, arranged as layout blocks. "
+            "Each layout block should be an element with a data-bbox attribute representing the bounding box of the block "
+            "in x0 y0 x1 y1 format normalized to 0-1000. "
+            "The data-label attribute is the label for the block (e.g. Header, Paragraph, Table, Figure, Caption, Footnote). "
+            "For visual elements (figures/pictures/images/diagrams), use data-label=\"Figure\". "
+            f"{_OCR_STRUCTURE_AND_FORMS_RULES} "
+            "Represent fill-in blanks and signature lines with underscores (____) rather than omitting them or using <hr>. "
+            "Output ONLY the HTML layout blocks."
+        )
+    if model_id == "dots-ocr":
+        return (
+            "Please output the layout information from the PDF image, including each layout element's bbox, its category, and the corresponding text content within the bbox. \n"
+            "1. Bbox format: [x1, y1, x2, y2] \n"
+            "2. Layout Categories: The possible categories are ['Caption', 'Footnote', 'Formula', 'List-item', 'Page-footer', 'Page-header', 'Picture', 'Section-header', 'Table', 'Text', 'Title']. \n"
+            "3. Text Extraction & Formatting Rules: \n"
+            "- Picture: For the 'Picture' category, the text field should be omitted. \n"
+            "- Formula: Format its text as LaTeX. \n"
+            "- Table: Format its text as HTML. \n"
+            "- All Others (Text, Title, etc.): Format their text as Markdown. \n"
+            "4. Constraints: \n"
+            "- The output text must be the original text from the image, with no translation. \n"
+            "- Preserve all form fill-in blanks, underlines, dotted/dashed lines, and signature lines verbatim as underscores (____), as well as checkboxes ([ ] / [x]) and layout structure. \n"
+            "- All layout elements must be sorted according to human reading order. \n"
+            "5. Final Output: The entire output must be a single JSON object."
+        )
+    return (
+        "Perform optical character recognition (OCR) on this image. "
+        f"Extract all text verbatim. {_OCR_STRUCTURE_AND_FORMS_RULES} "
+        "Output ONLY the extracted text. Do not add explanations, conversational comments, or formatting notes."
+    )
+
+
 def _run_ocr_chat_completions(
     clean_base: str,
     headers: dict,
@@ -604,52 +780,15 @@ def _run_ocr_chat_completions(
 
     norm = normalize_service_engine(engine_name)
     if norm == "chandra":
-        model_id = "chandra"
+        model_id = "chandra-ocr"
     elif norm == "gemma_ocr":
-        model_id = "gemma-4"
+        model_id = _resolve_gemma_ocr_model(clean_base)
     elif norm == "dots_ocr":
         model_id = "dots-ocr"
     else:
         model_id = engine_name.replace("_", "-")
 
-    if model_id in ("gemma-4", "llm-gemma"):
-        ocr_prompt = (
-            "Perform optical character recognition (OCR) on this image. Detect all text blocks, tables, and visual elements (figures/pictures/images). "
-            "Extract all text verbatim preserving original layout, headings, and line breaks. "
-            "Output as a JSON array of objects with keys: \"type\" (paragraph, heading, table, or figure), "
-            "\"bbox\" ([ymin, xmin, ymax, xmax] in 0-1000 normalized scale), and \"text\" (leave empty for figures/images). "
-            "Output ONLY valid JSON without any markdown formatting or commentary."
-        )
-    elif model_id == "chandra":
-        ocr_prompt = (
-            "OCR this image to HTML, arranged as layout blocks. "
-            "Each layout block should be an element with a data-bbox attribute representing the bounding box of the block "
-            "in x0 y0 x1 y1 format normalized to 0-1000. "
-            "The data-label attribute is the label for the block (e.g. Header, Paragraph, Table, Figure, Caption, Footnote). "
-            "For visual elements (figures/pictures/images/diagrams), use data-label=\"Figure\". "
-            "Output ONLY the HTML layout blocks."
-        )
-    elif model_id == "dots-ocr":
-        ocr_prompt = (
-            "Please output the layout information from the PDF image, including each layout element's bbox, its category, and the corresponding text content within the bbox. \n"
-            "1. Bbox format: [x1, y1, x2, y2] \n"
-            "2. Layout Categories: The possible categories are ['Caption', 'Footnote', 'Formula', 'List-item', 'Page-footer', 'Page-header', 'Picture', 'Section-header', 'Table', 'Text', 'Title']. \n"
-            "3. Text Extraction & Formatting Rules: \n"
-            "- Picture: For the 'Picture' category, the text field should be omitted. \n"
-            "- Formula: Format its text as LaTeX. \n"
-            "- Table: Format its text as HTML. \n"
-            "- All Others (Text, Title, etc.): Format their text as Markdown. \n"
-            "4. Constraints: \n"
-            "- The output text must be the original text from the image, with no translation. \n"
-            "- All layout elements must be sorted according to human reading order. \n"
-            "5. Final Output: The entire output must be a single JSON object."
-        )
-    else:
-        ocr_prompt = (
-            "Perform optical character recognition (OCR) on this image. "
-            "Extract all text verbatim, preserving original layout, headings, and line breaks. "
-            "Output ONLY the extracted text. Do not add explanations, conversational comments, or formatting notes."
-        )
+    ocr_prompt = _build_ocr_prompt(model_id)
 
     chat_url = f"{clean_base}/v1/chat/completions"
     chat_headers = dict(headers)
@@ -682,21 +821,45 @@ def _run_ocr_chat_completions(
         except Exception:
             pass
 
-        # If the requested model is not permitted on this virtual key, fall back to gemma-4
-        if res.status_code == 403 and "key not allowed to access model" in str(detail).lower() and model_id != "gemma-4":
+        # If gemma-4 alias is not exposed on the gateway (e.g. manch-gateway exposes gemma-4-31b),
+        # retry once with gemma-4-31b before failing.
+        if (
+            res.status_code == 404
+            and model_id == "gemma-4"
+            and "model" in str(detail).lower()
+        ):
+            import os
+
             logger.warning(
-                "OCR model %s is not permitted on this API key (%s). Falling back to gemma-4...",
+                "OCR model %s returned 404 (%s). Retrying with gemma-4-31b...",
                 model_id,
                 detail,
             )
-            chat_payload["model"] = "gemma-4"
-            gemma_prompt = (
-                "Perform optical character recognition (OCR) on this image. Detect all text blocks, tables, and visual elements (figures/pictures/images). "
-                "Extract all text verbatim preserving original layout, headings, and line breaks. "
-                "Output as a JSON array of objects with keys: \"type\" (paragraph, heading, table, or figure), "
-                "\"bbox\" ([ymin, xmin, ymax, xmax] in 0-1000 normalized scale), and \"text\" (leave empty for figures/images). "
-                "Output ONLY valid JSON without any markdown formatting or commentary."
+            retry_payload = {**chat_payload, "model": "gemma-4-31b"}
+            with httpx.Client(timeout=timeout, trust_env=False) as client:
+                res = client.post(chat_url, headers=chat_headers, json=retry_payload)
+            if res.status_code < 400:
+                model_id = "gemma-4-31b"
+                if not os.environ.get("PYTEST_CURRENT_TEST"):
+                    _RESOLVED_GEMMA_OCR_MODEL[clean_base] = "gemma-4-31b"
+            else:
+                try:
+                    err_json = res.json()
+                    detail = err_json.get("detail") or err_json.get("error", {}).get("message") or res.text
+                except Exception:
+                    detail = res.text
+                raise _ocr_http_error(f"OCR chat completion error ({res.status_code}): {detail}", res)
+        # If the requested model is not permitted on this virtual key, fall back to gemma-4
+        elif res.status_code == 403 and "key not allowed to access model" in str(detail).lower() and not _is_gemma_model_id(model_id):
+            fallback_gemma = _resolve_gemma_ocr_model(clean_base)
+            logger.warning(
+                "OCR model %s is not permitted on this API key (%s). Falling back to %s...",
+                model_id,
+                detail,
+                fallback_gemma,
             )
+            chat_payload["model"] = fallback_gemma
+            gemma_prompt = _build_ocr_prompt(fallback_gemma)
             chat_payload["messages"][0]["content"] = [
                 {"type": "image_url", "image_url": {"url": data_url}},
                 {"type": "text", "text": gemma_prompt},
@@ -705,11 +868,11 @@ def _run_ocr_chat_completions(
                 res = client.post(chat_url, headers=chat_headers, json=chat_payload)
             if res.status_code < 400:
                 engine_name = "gemma_ocr"
-                model_id = "gemma-4"
+                model_id = fallback_gemma
             else:
-                raise RuntimeError(f"OCR chat completion error ({res.status_code}): {detail}")
+                raise _ocr_http_error(f"OCR chat completion error ({res.status_code}): {detail}", res)
         else:
-            raise RuntimeError(f"OCR chat completion error ({res.status_code}): {detail}")
+            raise _ocr_http_error(f"OCR chat completion error ({res.status_code}): {detail}", res)
 
     res_json = res.json()
     choices = res_json.get("choices") or []
@@ -724,7 +887,7 @@ def _run_ocr_chat_completions(
             extracted_text,
             page_width,
             page_height,
-            is_ymin_first=(model_id in ("gemma-4", "llm-gemma")),
+            is_ymin_first=_is_gemma_model_id(model_id),
             is_pixel_coords=(model_id == "dots-ocr"),
         )
 
@@ -869,7 +1032,7 @@ def run_ocr_remote(file_path: Path, engine_name: str, language: str) -> OcrRespo
                     logger.warning("OCR service at %s failed with %s. Falling back to next endpoint...", base_url, err_msg)
                     last_exception = RuntimeError(err_msg)
                     continue
-                raise RuntimeError(err_msg)
+                raise _ocr_http_error(err_msg, response)
 
             try:
                 from kalanjiyam.utils.metrics import record_metric

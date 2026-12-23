@@ -64,7 +64,7 @@
         if (data.success) {
           this.fetchTasks();
         } else {
-          alert(data.error || '{{ _('Failed to cancel task') }}');
+          showToast(data.error || '{{ _('Failed to cancel task') }}');
         }
       })
       .catch(err => console.error('Error cancelling task:', err));
@@ -87,22 +87,18 @@
       });
     }
   }"
-  class="sticky top-0 z-50 w-full">
+  class="site-head sticky top-0 z-50 w-full">
   <!-- Top Navigation Header Bar -->
-  <div class="w-full bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
+  <div class="site-head-bar w-full">
     <div class="w-full max-w-6xl mx-auto px-4 py-3 sm:py-4 flex justify-between items-center">
     <!-- Brand / Logo -->
-    <a class="flex items-center gap-2 sm:gap-3 pl-1 sm:pl-2 font-black text-base sm:text-lg text-slate-900 hover:opacity-80 transition-opacity shrink-0"
+    <a class="flex items-center gap-2 sm:gap-3 pl-1 sm:pl-2 font-black text-base sm:text-lg text-ink hover:opacity-85 transition-opacity shrink-0"
       href="{{ url_for('site.index') }}" title="Kalanjiyam - Powered by BharatGen">
       <img src="{{ url_for('static', filename='images/BharatGen-Logo-2-1536x390.webp') }}"
            alt="BharatGen"
            class="h-6 sm:h-8 w-auto object-contain shrink-0" />
-      <span class="text-slate-300 font-light text-lg sm:text-xl select-none" aria-hidden="true">|</span>
-      <div class="flex items-center gap-2">
-        <span
-          class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-royalblue flex items-center justify-center text-white text-xs shadow-sm font-bold">K</span>
-        <span class="tracking-tighter">{{ _('Kalanjiyam') }}</span>
-      </div>
+      <span class="text-line font-light text-lg sm:text-xl select-none" aria-hidden="true">|</span>
+      <span class="tracking-tighter">{{ _('Kalanjiyam') }}</span>
     </a>
 
     <!-- Mobile Header Actions (Active Tasks Badge & Hamburger) -->
@@ -113,9 +109,9 @@
         x-show="activeCount > 0"
         x-cloak
         @click="mobileMenuOpen = true; mobileTasksOpen = true"
-        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200/80 text-royalblue text-xs font-bold shadow-2xs hover:bg-blue-100 transition-colors"
+        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-soft border border-line text-primary text-xs font-bold shadow-2xs hover:bg-surface-sky/50 transition-colors"
         title="{{ _('Active Tasks') }}">
-        <span class="w-2 h-2 rounded-full bg-royalblue animate-pulse"></span>
+        <span class="w-2 h-2 rounded-full bg-kesar animate-pulse"></span>
         <span x-text="activeCount"></span>
       </button>
       {% endif %}
@@ -126,7 +122,7 @@
         @click="mobileMenuOpen = !mobileMenuOpen"
         :aria-expanded="mobileMenuOpen"
         aria-label="{{ _('Toggle navigation menu') }}"
-        class="p-2 rounded-xl text-slate-700 hover:text-slate-900 hover:bg-slate-100 active:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-royalblue/30 transition-colors">
+        class="p-2 rounded-xl text-ink hover:text-charcoal hover:bg-sky-soft active:bg-line focus:outline-none focus:ring-2 focus:ring-kesar/50 transition-colors">
         <span x-show="!mobileMenuOpen">{{ hamburger() }}</span>
         <span x-show="mobileMenuOpen" x-cloak>{{ close_icon() }}</span>
       </button>
@@ -150,36 +146,31 @@
       {% if current_user.is_super_admin %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full transition-colors {% if is_admin_active %}nav-pill-active text-white{% else %}text-ink hover:text-neel{% endif %}"
           href="{{ url_for('platform_view.index') }}">{{ _('Dashboard') }}</a>
       </li>
       {% elif current_user.is_org_admin %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full transition-colors {% if is_admin_active %}nav-pill-active text-white{% else %}text-ink hover:text-neel{% endif %}"
           href="{{ url_for('org_admin_view.index') }}">{{ _('Dashboard') }}</a>
       </li>
       {% elif current_user.is_master_user %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full transition-colors {% if is_admin_active %}nav-pill-active text-white{% else %}text-ink hover:text-neel{% endif %}"
           href="{{ url_for('master_metrics_view.cli_batch_ocr') }}">{{ _('Metrics') }}</a>
       </li>
       {% elif current_user.is_meta_analyst %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full transition-colors {% if is_admin_active %}nav-pill-active text-white{% else %}text-ink hover:text-neel{% endif %}"
           href="{{ url_for('meta_analytics_view.index') }}">{{ _('Meta-Analytics') }}</a>
       </li>
       {% elif current_user.is_admin %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_admin_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full transition-colors {% if is_admin_active %}nav-pill-active text-white{% else %}text-ink hover:text-neel{% endif %}"
           href="{{ url_for('admin.index') }}">{{ _('Dashboard') }}</a>
       </li>
       {% endif %}
@@ -189,16 +180,14 @@
       {% set is_books_active = request.blueprint and request.blueprint.startswith('public') %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_books_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_books_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full transition-colors {% if is_books_active %}nav-pill-active text-white{% else %}text-ink hover:text-neel{% endif %}"
           href="{{ url_for('public.books.index') }}">{{ _('Library') }}</a>
       </li>
       {% endif %}
 
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_search_active %}text-white{% else %}text-slate-900{% endif %}" {%
-          if is_search_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full transition-colors {% if is_search_active %}nav-pill-active text-white{% else %}text-ink hover:text-neel{% endif %}"
           href="{{ url_for('search.index') }}">{{ _('Search') }}</a>
       </li>
 
@@ -210,8 +199,7 @@
         <button
           @click="open = !open"
           type="button"
-          class="inline-flex items-center gap-1 px-4 py-2 rounded-full font-bold text-xs uppercase tracking-widest {% if is_proofing_active %}text-white shadow-sm{% else %}text-slate-900 hover:text-royalblue{% endif %} focus:outline-none transition-all select-none"
-          {% if is_proofing_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+          class="inline-flex items-center gap-1 px-4 py-2 rounded-full font-bold text-xs uppercase tracking-widest {% if is_proofing_active %}nav-pill-active text-white shadow-sm{% else %}text-ink hover:text-neel{% endif %} focus:outline-none transition-all select-none">
           <span>{{ _('Proofing') }}</span>
           <svg class="w-3.5 h-3.5 {% if is_proofing_active %}text-white/90{% else %}text-slate-500{% endif %} transition-transform duration-200" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
@@ -225,7 +213,7 @@
           x-transition:leave="transition ease-in duration-100"
           x-transition:leave-start="transform opacity-100 scale-100 translate-y-0"
           x-transition:leave-end="transform opacity-0 scale-95 -translate-y-1"
-          class="absolute left-0 mt-2 w-56 rounded-2xl bg-white border border-slate-200/90 shadow-xl py-2 z-50 text-slate-700 normal-case font-medium text-sm overflow-hidden"
+          class="site-head-menu absolute left-0 mt-2 w-56 rounded-2xl py-2 z-50 text-ink normal-case font-medium text-sm overflow-hidden"
           x-cloak>
           <div class="px-4 py-2 border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-400">
             {{ _('Proofing Navigation') }}
@@ -293,8 +281,7 @@
 
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full {% if is_help_active %}text-white{% else %}text-slate-900{% endif %}"
-          {% if is_help_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);" {% endif %}
+        <a class="block px-4 py-2 rounded-full transition-colors {% if is_help_active %}nav-pill-active text-white{% else %}text-ink hover:text-neel{% endif %}"
           href="{{ url_for('proofing.help_index') }}" target="_blank" rel="noopener noreferrer">{{ _('Help') }}</a>
       </li>
       {% endif %}
@@ -307,7 +294,7 @@
         <button
           @click="open = !open"
           type="button"
-          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full font-bold text-xs uppercase tracking-widest text-slate-900 focus:outline-none transition-colors select-none">
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full font-bold text-xs uppercase tracking-widest text-ink hover:text-neel focus:outline-none transition-colors select-none">
           <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-.778.099-1.533.284-2.253" />
           </svg>
@@ -319,7 +306,7 @@
         <ul
           x-show="open"
           x-transition
-          class="absolute right-0 mt-2 w-40 bg-white border border-slate-200 rounded-lg shadow-lg py-1 list-none m-0 p-0 z-50 max-h-60 overflow-y-auto"
+          class="site-head-menu absolute right-0 mt-2 w-40 rounded-xl py-1 list-none m-0 p-0 z-50 max-h-60 overflow-y-auto"
           x-cloak>
           {% for L in kalanjiyam_locales %}
           <li>
@@ -349,7 +336,7 @@
           }" 
           @click.outside="open = false" 
           @mouseenter="moveCursor($el)">
-          <button @click="toggle()" type="button" class="block flex items-center gap-2 px-3 py-1.5 rounded-full text-slate-900 focus:outline-none transition-colors select-none relative" title="{{ _('Tasks') }}">
+          <button @click="toggle()" type="button" class="block flex items-center gap-2 px-3 py-1.5 rounded-full text-ink hover:text-neel focus:outline-none transition-colors select-none relative" title="{{ _('Tasks') }}">
               <svg class="w-5 h-5 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path>
               </svg>
@@ -362,7 +349,7 @@
                x-transition:leave="transition ease-in duration-75"
                x-transition:leave-start="transform opacity-100 scale-100"
                x-transition:leave-end="transform opacity-0 scale-95"
-               class="absolute right-0 mt-2 w-80 rounded-xl bg-white border border-slate-100 shadow-lg py-3 z-50 text-slate-700 normal-case font-medium text-sm"
+               class="site-head-menu absolute right-0 mt-2 w-80 rounded-2xl py-3 z-50 text-ink normal-case font-medium text-sm"
                x-cloak>
               <div class="px-4 pb-2 border-b border-slate-100 text-xs font-bold uppercase tracking-wider text-slate-400 flex justify-between items-center">
                   <span>{{ _('Tasks') }}</span>
@@ -443,7 +430,7 @@
       {% set name = current_user.username %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         x-data="{ open: false }" @click.outside="open = false" @mouseenter="moveCursor($el)">
-        <button @click="open = !open" type="button" class="block flex items-center gap-2 px-4 py-1.5 rounded-full text-slate-900 focus:outline-none transition-colors select-none">
+        <button @click="open = !open" type="button" class="block flex items-center gap-2 px-4 py-1.5 rounded-full text-ink hover:text-neel focus:outline-none transition-colors select-none">
           <span class="w-6 h-6 rounded-full bg-slate-200 border border-slate-200 flex items-center justify-center text-slate-600 overflow-hidden">
             <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
               <path fill-rule="evenodd" d="M7.5 6a4.5 4.5 0 119 0 4.5 4.5 0 01-9 0zM3.751 20.105a8.25 8.25 0 0116.498 0 .75.75 0 01-.437.695A18.683 18.683 0 0112 22.5c-2.786 0-5.433-.608-7.812-1.7a.75.75 0 01-.437-.695z" clip-rule="evenodd" />
@@ -460,7 +447,7 @@
              x-transition:leave="transition ease-in duration-75"
              x-transition:leave-start="transform opacity-100 scale-100"
              x-transition:leave-end="transform opacity-0 scale-95"
-             class="absolute right-0 mt-2 w-48 rounded-xl bg-white border border-slate-100 shadow-lg py-2 z-50 text-slate-700 normal-case font-semibold text-sm"
+             class="site-head-menu absolute right-0 mt-2 w-48 rounded-2xl py-2 z-50 text-ink normal-case font-semibold text-sm"
              x-cloak>
           <div class="px-4 py-2 border-b border-slate-100 text-xs font-bold uppercase tracking-wider text-slate-400">
             {{ name }}
@@ -482,12 +469,12 @@
       {% else %}
       <li class="relative z-10 block cursor-pointer font-bold text-xs uppercase tracking-widest transition-colors"
         @mouseenter="moveCursor($el)">
-        <a class="block px-4 py-2 rounded-full text-slate-900 hover:text-royalblue" href="{{ url_for('auth.sign_in') }}">{{ _('Sign in') }}</a>
+        <a class="block px-4 py-2 rounded-full text-ink hover:text-neel transition-colors" href="{{ url_for('auth.sign_in') }}">{{ _('Sign in') }}</a>
       </li>
       {% endif %}
 
       <div
-        class="absolute z-0 h-full top-0 rounded-full bg-slate-100 transition-all duration-300 ease-out pointer-events-none"
+        class="absolute z-0 h-full top-0 rounded-full bg-surface-sky/65 transition-all duration-300 ease-out pointer-events-none"
         x-show="opacity > 0" :style="`left: ${left}px; width: ${width}px; opacity: ${opacity};`" x-cloak>
       </div>
     </ul>
@@ -529,12 +516,9 @@
     
     <!-- Drawer Header -->
     <div class="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/80 shrink-0">
-      <div class="flex items-center gap-2.5">
-        <span class="w-8 h-8 rounded-xl bg-royalblue flex items-center justify-center text-white text-xs font-bold shadow-sm">K</span>
-        <div class="flex flex-col">
-          <span class="text-sm font-bold text-slate-900 leading-tight">{{ _('Kalanjiyam') }}</span>
-          <span class="text-[10px] text-slate-500 font-medium leading-tight">Powered by BharatGen</span>
-        </div>
+      <div class="flex flex-col">
+        <span class="text-sm font-bold text-slate-900 leading-tight">{{ _('Kalanjiyam') }}</span>
+        <span class="text-[10px] text-slate-500 font-medium leading-tight">Powered by BharatGen</span>
       </div>
       <button
         id="mobile-drawer-close"
@@ -613,8 +597,7 @@
           {% if current_user.is_super_admin %}
           <li>
             <a href="{{ url_for('platform_view.index') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_admin_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="10" rx="1"/><rect width="7" height="5" x="3" y="14" rx="1"/>
               </svg>
@@ -624,8 +607,7 @@
           {% elif current_user.is_org_admin %}
           <li>
             <a href="{{ url_for('org_admin_view.index') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_admin_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="10" rx="1"/><rect width="7" height="5" x="3" y="14" rx="1"/>
               </svg>
@@ -635,8 +617,7 @@
           {% elif current_user.is_master_user %}
           <li>
             <a href="{{ url_for('master_metrics_view.cli_batch_ocr') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_admin_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
               </svg>
@@ -646,8 +627,7 @@
           {% elif current_user.is_meta_analyst %}
           <li>
             <a href="{{ url_for('meta_analytics_view.index') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active and request.endpoint == 'meta_analytics_view.index' %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_admin_active and request.endpoint == 'meta_analytics_view.index' %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active and request.endpoint == 'meta_analytics_view.index' %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_admin_active and request.endpoint == 'meta_analytics_view.index' %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
               </svg>
@@ -656,8 +636,7 @@
           </li>
           <li>
             <a href="{{ url_for('meta_analytics_view.reported_issues') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active and request.endpoint == 'meta_analytics_view.reported_issues' %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_admin_active and request.endpoint == 'meta_analytics_view.reported_issues' %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active and request.endpoint == 'meta_analytics_view.reported_issues' %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_admin_active and request.endpoint == 'meta_analytics_view.reported_issues' %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" x2="12.01" y1="17" y2="17"/>
               </svg>
@@ -667,8 +646,7 @@
           {% elif current_user.is_admin %}
           <li>
             <a href="{{ url_for('admin.index') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_admin_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_admin_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_admin_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="10" rx="1"/><rect width="7" height="5" x="3" y="14" rx="1"/>
               </svg>
@@ -683,8 +661,7 @@
           {% set is_books_active = request.blueprint and request.blueprint.startswith('public') %}
           <li>
             <a href="{{ url_for('public.books.index') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_books_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_books_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_books_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_books_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
               </svg>
@@ -696,8 +673,7 @@
           <!-- Search Item -->
           <li>
             <a href="{{ url_for('search.index') }}"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_search_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_search_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_search_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_search_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
               </svg>
@@ -711,8 +687,7 @@
             <button
               type="button"
               @click="mobileProofingOpen = !mobileProofingOpen"
-              class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_proofing_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-              {% if is_proofing_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+              class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_proofing_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <span class="flex items-center gap-3">
                 <svg class="w-4 h-4 shrink-0 {% if is_proofing_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
@@ -788,8 +763,7 @@
           <!-- Help Link -->
           <li>
             <a href="{{ url_for('proofing.help_index') }}" target="_blank" rel="noopener noreferrer"
-               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_help_active %}text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}"
-               {% if is_help_active %}style="background: linear-gradient(135deg, #0ea5e9, #6366f1);"{% endif %}>
+               class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors {% if is_help_active %}nav-pill-active text-white shadow-xs{% else %}text-slate-700 hover:bg-slate-100 hover:text-royalblue{% endif %}">
               <svg class="w-4 h-4 shrink-0 {% if is_help_active %}text-white{% else %}text-slate-500{% endif %}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>
               </svg>

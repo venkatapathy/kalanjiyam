@@ -1,0 +1,19 @@
+{# Defines showToast(message, category), which reuses the flash message design. #}
+{% import "macros/components.html" as toast_components %}
+{% for category in ['error', 'warning', 'success'] %}
+<template id="toast-{{ category }}">{{ toast_components.toast(category, '') }}</template>
+{% endfor %}
+<script>
+  window.showToast = (message, category = 'error') => {
+    let container = document.getElementById('toast-container');
+    if (!container) {
+      container = document.createElement('div');
+      container.id = 'toast-container';
+      container.className = 'fixed top-4 right-4 z-[9999] flex flex-col gap-3 w-full max-w-sm px-4 sm:px-0 pointer-events-none';
+      document.body.appendChild(container);
+    }
+    const toast = document.getElementById(`toast-${category}`).content.cloneNode(true);
+    toast.querySelector('[data-toast-message]').textContent = message;
+    container.appendChild(toast);
+  };
+</script>

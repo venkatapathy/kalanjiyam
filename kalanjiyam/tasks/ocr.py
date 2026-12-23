@@ -1,6 +1,7 @@
 """Background tasks for proofing projects."""
 
 import logging
+import random
 from datetime import datetime
 
 from celery import group
@@ -13,12 +14,153 @@ from kalanjiyam import queries as q
 from kalanjiyam.enums import SitePageStatus
 from kalanjiyam.tasks import app
 from kalanjiyam.utils.assets import get_page_image_filepath
+from kalanjiyam.utils.ocr_client import OcrRateLimitError
 from kalanjiyam.utils.ocr_persist import apply_ocr_to_page
-from kalanjiyam.utils.quotas import (
-    consume_ocr_credit_for_project,
-    ensure_ocr_quota_for_project,
-)
+from kalanjiyam.utils.quotas import reserved_ocr_credit
 from kalanjiyam.utils.revisions import add_revision
+
+# The gateway caps tokens per minute, so a large book is expected to hit the
+# limit many times. Wait out at least one window, then back off up to 5 minutes;
+# 40 retries keeps a page alive for roughly 3 hours or more.
+RATE_LIMIT_MAX_RETRIES = 40
+RATE_LIMIT_BASE_DELAY = 60
+RATE_LIMIT_MAX_DELAY = 300
+
+
+def _retry_rate_limited(task, exc: OcrRateLimitError):
+    """Reschedule *task* after a 429, without holding a worker slot meanwhile."""
+    delay = exc.retry_after
+    if delay is None:
+        delay = RATE_LIMIT_BASE_DELAY * 2 ** min(task.request.retries, 3)
+    delay = min(max(delay, 1), RATE_LIMIT_MAX_DELAY)
+    # Jitter so that the pages of a book don't all come back at once.
+    countdown = delay + random.uniform(0, max(delay, RATE_LIMIT_BASE_DELAY) / 2)
+    raise task.retry(
+        exc=exc, countdown=countdown, max_retries=RATE_LIMIT_MAX_RETRIES
+    )
+
+
+def _record_batch_ocr_page_metrics(
+    session,
+    project,
+    page,
+    page_slug: str,
+    engine: str,
+    plain_text: str,
+    doc_json_str: str,
+    image_path,
+    *,
+    latency_ms: float | None = None,
+    blocks_count: int | None = None,
+    chars_count: int | None = None,
+    confidence: float | None = None,
+    p05: float | None = None,
+    engine_latency_ms: float | None = None,
+    cropped_image_size_bytes: int | None = None,
+) -> None:
+    """Record or update UI Batch OCR metrics for a single page and its parent BatchItem."""
+    import json
+    from kalanjiyam.models.batch import BatchItem, BatchJob, BatchOcrPage
+
+    batch_item = (
+        session.query(BatchItem)
+        .join(BatchJob)
+        .filter(
+            BatchItem.project_id == project.id,
+            BatchJob.job_type == "UI_BATCH_OCR",
+        )
+        .order_by(BatchItem.id.desc())
+        .first()
+    )
+    if not batch_item:
+        batch_item = (
+            session.query(BatchItem)
+            .filter_by(project_id=project.id)
+            .order_by(BatchItem.id.desc())
+            .first()
+        )
+    if not batch_item:
+        return
+
+    p_num = page.order
+    ocr_page = (
+        session.query(BatchOcrPage)
+        .filter_by(batch_item_id=batch_item.id, page_number=p_num)
+        .first()
+    )
+    if not ocr_page and page_slug.isdigit():
+        ocr_page = (
+            session.query(BatchOcrPage)
+            .filter_by(batch_item_id=batch_item.id, page_number=int(page_slug))
+            .first()
+        )
+    if not ocr_page:
+        ocr_page = BatchOcrPage(
+            batch_item_id=batch_item.id,
+            chunk_id=None,
+            page_number=p_num,
+            status="PENDING",
+        )
+
+    ocr_page.ocr_latency_ms = latency_ms if latency_ms is not None else (ocr_page.ocr_latency_ms or 0.0)
+    ocr_page.status = "COMPLETED"
+    ocr_page.completed_at = ocr_page.completed_at or datetime.utcnow()
+    ocr_page.engine = engine
+    if confidence is not None:
+        ocr_page.confidence = confidence
+    if p05 is not None:
+        ocr_page.p05 = p05
+    ocr_page.blocks = blocks_count
+    ocr_page.chars = chars_count
+    if engine_latency_ms is not None:
+        ocr_page.engine_latency_ms = engine_latency_ms
+    ocr_page.ocr_data_size_bytes = len(plain_text.encode("utf-8")) + len(doc_json_str.encode("utf-8"))
+
+    try:
+        if image_path and image_path.exists():
+            ocr_page.extracted_image_size_bytes = image_path.stat().st_size
+    except Exception:
+        pass
+
+    if cropped_image_size_bytes is not None:
+        ocr_page.cropped_image_size_bytes = cropped_image_size_bytes
+
+    session.add(ocr_page)
+    session.flush()
+
+    item_pages = (
+        session.query(BatchOcrPage)
+        .filter_by(batch_item_id=batch_item.id, status="COMPLETED")
+        .all()
+    )
+    batch_item.engine = engine
+    batch_item.total_ocr_latency_ms = sum(p.ocr_latency_ms or 0 for p in item_pages)
+    batch_item.extracted_images_size_bytes = sum(p.extracted_image_size_bytes or 0 for p in item_pages)
+    batch_item.cropped_images_size_bytes = sum(p.cropped_image_size_bytes or 0 for p in item_pages)
+    batch_item.ocr_data_size_bytes = sum(p.ocr_data_size_bytes or 0 for p in item_pages)
+
+    conf_list = [p.confidence for p in item_pages if p.confidence is not None]
+    batch_item.avg_confidence = (sum(conf_list) / len(conf_list)) if conf_list else None
+    p05_list = [p.p05 for p in item_pages if p.p05 is not None]
+    batch_item.avg_p05 = (sum(p05_list) / len(p05_list)) if p05_list else None
+    batch_item.total_blocks = sum(p.blocks or 0 for p in item_pages)
+    batch_item.total_chars = sum(p.chars or 0 for p in item_pages)
+    batch_item.total_engine_latency_ms = sum(p.engine_latency_ms or 0 for p in item_pages)
+
+    completed_count = len(item_pages)
+    target_total = (
+        batch_item.total_pages
+        or session.query(BatchOcrPage).filter_by(batch_item_id=batch_item.id).count()
+        or 1
+    )
+    if completed_count >= target_total:
+        batch_item.status = "COMPLETED"
+        batch_item.completed_at = datetime.utcnow()
+        if batch_item.job and getattr(batch_item.job, "job_type", None) != "MULTI_BATCH":
+            batch_item.job.status = "COMPLETED"
+            batch_item.job.completed_at = datetime.utcnow()
+
+    session.commit()
 
 
 def _run_ocr_for_page_inner(
@@ -29,6 +171,7 @@ def _run_ocr_for_page_inner(
     language: str = "auto",
     force: bool = False,
     use_caption_naming: bool = False,
+    user_id: int | None = None,
 ):
     """Must run in the application context."""
     import json
@@ -85,124 +228,23 @@ def _run_ocr_for_page_inner(
             logging.info(
                 f"OCR revision already exists for {project_slug}/{page_slug} with engine '{engine}' ({version_key}). Skipping OCR."
             )
-            # Record/update UI Batch OCR metrics in BatchItem / BatchOcrPage
             try:
-                batch_item = (
-                    session.query(BatchItem)
-                    .join(BatchJob)
-                    .filter(
-                        BatchItem.project_id == project.id,
-                        BatchJob.job_type == "UI_BATCH_OCR",
-                    )
-                    .order_by(BatchItem.id.desc())
-                    .first()
+                plain_text = existing_bot_revision.content or ""
+                doc_dict = existing_bot_revision.document or {}
+                doc_json_str = json.dumps(doc_dict) if doc_dict else ""
+                blocks = doc_dict.get("blocks", []) if isinstance(doc_dict, dict) else []
+                _record_batch_ocr_page_metrics(
+                    session,
+                    project,
+                    page,
+                    page_slug,
+                    engine,
+                    plain_text,
+                    doc_json_str,
+                    get_page_image_filepath(project_slug, page_slug),
+                    blocks_count=len(blocks) if blocks else None,
+                    chars_count=len(plain_text) if plain_text else 0,
                 )
-                if not batch_item:
-                    batch_item = (
-                        session.query(BatchItem)
-                        .filter_by(project_id=project.id)
-                        .order_by(BatchItem.id.desc())
-                        .first()
-                    )
-                if batch_item:
-                    p_num = page.order
-                    ocr_page = (
-                        session.query(BatchOcrPage)
-                        .filter_by(batch_item_id=batch_item.id, page_number=p_num)
-                        .first()
-                    )
-                    if not ocr_page and page_slug.isdigit():
-                        ocr_page = (
-                            session.query(BatchOcrPage)
-                            .filter_by(
-                                batch_item_id=batch_item.id, page_number=int(page_slug)
-                            )
-                            .first()
-                        )
-                    if not ocr_page:
-                        ocr_page = BatchOcrPage(
-                            batch_item_id=batch_item.id,
-                            chunk_id=None,
-                            page_number=p_num,
-                            status="PENDING",
-                        )
-
-                    plain_text = existing_bot_revision.content or ""
-                    doc_dict = existing_bot_revision.document or {}
-                    doc_json_str = json.dumps(doc_dict) if doc_dict else ""
-                    blocks = doc_dict.get("blocks", []) if isinstance(doc_dict, dict) else []
-
-                    ocr_page.ocr_latency_ms = ocr_page.ocr_latency_ms or 0.0
-                    ocr_page.status = "COMPLETED"
-                    ocr_page.completed_at = ocr_page.completed_at or datetime.utcnow()
-                    ocr_page.engine = engine
-                    ocr_page.chars = len(plain_text) if plain_text else 0
-                    ocr_page.blocks = len(blocks) if blocks else None
-                    ocr_page.ocr_data_size_bytes = len(plain_text.encode("utf-8")) + len(doc_json_str.encode("utf-8"))
-
-                    image_path = get_page_image_filepath(project_slug, page_slug)
-                    try:
-                        if image_path and image_path.exists():
-                            ocr_page.extracted_image_size_bytes = image_path.stat().st_size
-                    except Exception:
-                        pass
-
-                    session.add(ocr_page)
-                    session.flush()
-
-                    # Recalculate cumulative item metrics from all completed pages
-                    item_pages = (
-                        session.query(BatchOcrPage)
-                        .filter_by(batch_item_id=batch_item.id, status="COMPLETED")
-                        .all()
-                    )
-                    batch_item.engine = engine
-                    batch_item.total_ocr_latency_ms = sum(
-                        p.ocr_latency_ms or 0 for p in item_pages
-                    )
-                    batch_item.extracted_images_size_bytes = sum(
-                        p.extracted_image_size_bytes or 0 for p in item_pages
-                    )
-                    batch_item.cropped_images_size_bytes = sum(
-                        p.cropped_image_size_bytes or 0 for p in item_pages
-                    )
-                    batch_item.ocr_data_size_bytes = sum(
-                        p.ocr_data_size_bytes or 0 for p in item_pages
-                    )
-
-                    conf_list = [
-                        p.confidence for p in item_pages if p.confidence is not None
-                    ]
-                    batch_item.avg_confidence = (
-                        (sum(conf_list) / len(conf_list)) if conf_list else None
-                    )
-                    p05_list = [p.p05 for p in item_pages if p.p05 is not None]
-                    batch_item.avg_p05 = (
-                        (sum(p05_list) / len(p05_list)) if p05_list else None
-                    )
-                    batch_item.total_blocks = sum(p.blocks or 0 for p in item_pages)
-                    batch_item.total_chars = sum(p.chars or 0 for p in item_pages)
-                    batch_item.total_engine_latency_ms = sum(
-                        p.engine_latency_ms or 0 for p in item_pages
-                    )
-
-                    # Update status if all pages completed
-                    completed_count = len(item_pages)
-                    target_total = (
-                        batch_item.total_pages
-                        or session.query(BatchOcrPage)
-                        .filter_by(batch_item_id=batch_item.id)
-                        .count()
-                        or 1
-                    )
-                    if completed_count >= target_total:
-                        batch_item.status = "COMPLETED"
-                        batch_item.completed_at = datetime.utcnow()
-                        if batch_item.job and getattr(batch_item.job, "job_type", None) != "MULTI_BATCH":
-                            batch_item.job.status = "COMPLETED"
-                            batch_item.job.completed_at = datetime.utcnow()
-
-                    session.commit()
             except Exception as metric_err:
                 logging.warning(f"Error recording UI batch OCR metrics for skipped page: {metric_err}")
 
@@ -211,8 +253,8 @@ def _run_ocr_for_page_inner(
         # The actual API call.
         image_path = get_page_image_filepath(project_slug, page_slug)
 
-        ensure_ocr_quota_for_project(project)
-        ocr_response = run_ocr(image_path, engine_name=engine, language=language)
+        with reserved_ocr_credit(project, user_id=user_id):
+            ocr_response = run_ocr(image_path, engine_name=engine, language=language)
 
         # Extract visual elements if blocks are returned
         if ocr_response.blocks:
@@ -246,7 +288,6 @@ def _run_ocr_for_page_inner(
                 content_format=doc.content_format,
                 version_key=version_key,
             )
-            consume_ocr_credit_for_project(project)
 
             # Warm Redis OCR cache for latest version
             try:
@@ -273,154 +314,48 @@ def _run_ocr_for_page_inner(
             # Record UI Batch OCR metrics in BatchItem / BatchOcrPage
             try:
                 page_latency_ms = (time.time() - page_start_time) * 1000.0
-                batch_item = (
-                    session.query(BatchItem)
-                    .join(BatchJob)
-                    .filter(
-                        BatchItem.project_id == project.id,
-                        BatchJob.job_type == "UI_BATCH_OCR",
-                    )
-                    .order_by(BatchItem.id.desc())
-                    .first()
+                plain_text = doc.to_plain_text() or ocr_response.text_content or ""
+                doc_json_str = json.dumps(doc.to_dict()) if doc else ""
+                page_crop_bytes = 0
+                if ocr_response.blocks:
+                    from kalanjiyam.utils.storage import editor_image_key
+
+                    for block in ocr_response.blocks:
+                        blk_id = (
+                            block.get("id")
+                            if isinstance(block, dict)
+                            else getattr(block, "id", None)
+                        )
+                        if blk_id:
+                            c_key = editor_image_key(
+                                project.slug, f"extracted_{blk_id}.png"
+                            )
+                            try:
+                                c_path = get_storage().local_copy(c_key)
+                                if c_path.exists():
+                                    page_crop_bytes += c_path.stat().st_size
+                            except Exception:
+                                pass
+
+                _record_batch_ocr_page_metrics(
+                    session,
+                    project,
+                    page,
+                    page_slug,
+                    engine,
+                    plain_text,
+                    doc_json_str,
+                    image_path,
+                    latency_ms=page_latency_ms,
+                    blocks_count=getattr(ocr_response, "blocks_count", None)
+                    or (len(doc.blocks) if doc else None),
+                    chars_count=getattr(ocr_response, "chars_count", None)
+                    or (len(plain_text) if plain_text else None),
+                    confidence=getattr(ocr_response, "page_confidence", None),
+                    p05=getattr(ocr_response, "p05", None),
+                    engine_latency_ms=getattr(ocr_response, "engine_latency_ms", None),
+                    cropped_image_size_bytes=page_crop_bytes,
                 )
-                if not batch_item:
-                    batch_item = (
-                        session.query(BatchItem)
-                        .filter_by(project_id=project.id)
-                        .order_by(BatchItem.id.desc())
-                        .first()
-                    )
-                if batch_item:
-                    p_num = page.order
-                    ocr_page = (
-                        session.query(BatchOcrPage)
-                        .filter_by(batch_item_id=batch_item.id, page_number=p_num)
-                        .first()
-                    )
-                    if not ocr_page and page_slug.isdigit():
-                        ocr_page = (
-                            session.query(BatchOcrPage)
-                            .filter_by(
-                                batch_item_id=batch_item.id, page_number=int(page_slug)
-                            )
-                            .first()
-                        )
-                    if not ocr_page:
-                        # Dummy chunk id or null if allowed, or find chunk
-                        ocr_page = BatchOcrPage(
-                            batch_item_id=batch_item.id,
-                            chunk_id=None,
-                            page_number=p_num,
-                            status="PENDING",
-                        )
-
-                    plain_text = doc.to_plain_text() or ocr_response.text_content or ""
-                    ocr_page.ocr_latency_ms = page_latency_ms
-                    ocr_page.status = "COMPLETED"
-                    ocr_page.completed_at = datetime.utcnow()
-                    ocr_page.engine = engine
-                    ocr_page.confidence = getattr(ocr_response, "page_confidence", None)
-                    ocr_page.p05 = getattr(ocr_response, "p05", None)
-                    ocr_page.blocks = getattr(ocr_response, "blocks_count", None) or (
-                        len(doc.blocks) if doc else None
-                    )
-                    ocr_page.chars = getattr(ocr_response, "chars_count", None) or (
-                        len(plain_text) if plain_text else None
-                    )
-                    ocr_page.engine_latency_ms = getattr(
-                        ocr_response, "engine_latency_ms", None
-                    )
-
-                    try:
-                        if image_path and image_path.exists():
-                            ocr_page.extracted_image_size_bytes = (
-                                image_path.stat().st_size
-                            )
-                    except Exception:
-                        pass
-
-                    doc_json_str = json.dumps(doc.to_dict()) if doc else ""
-                    ocr_page.ocr_data_size_bytes = len(
-                        plain_text.encode("utf-8")
-                    ) + len(doc_json_str.encode("utf-8"))
-
-                    page_crop_bytes = 0
-                    if ocr_response.blocks:
-                        from kalanjiyam.utils.storage import editor_image_key
-
-                        for block in ocr_response.blocks:
-                            blk_id = (
-                                block.get("id")
-                                if isinstance(block, dict)
-                                else getattr(block, "id", None)
-                            )
-                            if blk_id:
-                                c_key = editor_image_key(
-                                    project.slug, f"extracted_{blk_id}.png"
-                                )
-                                try:
-                                    c_path = get_storage().local_copy(c_key)
-                                    if c_path.exists():
-                                        page_crop_bytes += c_path.stat().st_size
-                                except Exception:
-                                    pass
-                    ocr_page.cropped_image_size_bytes = page_crop_bytes
-                    session.add(ocr_page)
-                    session.flush()
-
-                    # Recalculate cumulative item metrics from all completed pages
-                    item_pages = (
-                        session.query(BatchOcrPage)
-                        .filter_by(batch_item_id=batch_item.id, status="COMPLETED")
-                        .all()
-                    )
-                    batch_item.engine = engine
-                    batch_item.total_ocr_latency_ms = sum(
-                        p.ocr_latency_ms or 0 for p in item_pages
-                    )
-                    batch_item.extracted_images_size_bytes = sum(
-                        p.extracted_image_size_bytes or 0 for p in item_pages
-                    )
-                    batch_item.cropped_images_size_bytes = sum(
-                        p.cropped_image_size_bytes or 0 for p in item_pages
-                    )
-                    batch_item.ocr_data_size_bytes = sum(
-                        p.ocr_data_size_bytes or 0 for p in item_pages
-                    )
-
-                    conf_list = [
-                        p.confidence for p in item_pages if p.confidence is not None
-                    ]
-                    batch_item.avg_confidence = (
-                        (sum(conf_list) / len(conf_list)) if conf_list else None
-                    )
-                    p05_list = [p.p05 for p in item_pages if p.p05 is not None]
-                    batch_item.avg_p05 = (
-                        (sum(p05_list) / len(p05_list)) if p05_list else None
-                    )
-                    batch_item.total_blocks = sum(p.blocks or 0 for p in item_pages)
-                    batch_item.total_chars = sum(p.chars or 0 for p in item_pages)
-                    batch_item.total_engine_latency_ms = sum(
-                        p.engine_latency_ms or 0 for p in item_pages
-                    )
-
-                    # Update status if all pages completed
-                    completed_count = len(item_pages)
-                    target_total = (
-                        batch_item.total_pages
-                        or session.query(BatchOcrPage)
-                        .filter_by(batch_item_id=batch_item.id)
-                        .count()
-                        or 1
-                    )
-                    if completed_count >= target_total:
-                        batch_item.status = "COMPLETED"
-                        batch_item.completed_at = datetime.utcnow()
-                        if batch_item.job and getattr(batch_item.job, "job_type", None) != "MULTI_BATCH":
-                            batch_item.job.status = "COMPLETED"
-                            batch_item.job.completed_at = datetime.utcnow()
-
-                    session.commit()
             except Exception as metric_err:
                 logging.warning(f"Error recording UI batch OCR metrics: {metric_err}")
 
@@ -442,16 +377,50 @@ def run_ocr_for_page(
     language: str = "auto",
     force: bool = False,
     use_caption_naming: bool = False,
+    user_id: int | None = None,
 ):
-    _run_ocr_for_page_inner(
-        app_env,
-        project_slug,
-        page_slug,
-        engine,
-        language,
-        force=force,
-        use_caption_naming=use_caption_naming,
-    )
+    try:
+        _run_ocr_for_page_inner(
+            app_env,
+            project_slug,
+            page_slug,
+            engine,
+            language,
+            force=force,
+            use_caption_naming=use_caption_naming,
+            user_id=user_id,
+        )
+    except OcrRateLimitError as exc:
+        _retry_rate_limited(self, exc)
+
+
+def _get_unedited_pages(session, db_project, bot_user_id: int | None):
+    """Return pages that have not been manually edited by a human.
+
+    Pages containing only bot-generated OCR revisions or direct
+    machine-readable PDF extraction (``pdf:extracted``) remain eligible for
+    batch OCR if the user prefers running OCR.
+    """
+    from sqlalchemy import or_
+    from kalanjiyam.utils.pdf_extract import PDF_EXTRACTED_VERSION_KEY
+
+    edited_page_ids = {
+        row[0]
+        for row in session.query(db.Revision.page_id)
+        .outerjoin(db.PageVersion, db.Revision.page_version_id == db.PageVersion.id)
+        .filter(db.Revision.project_id == db_project.id)
+        .filter(
+            or_(db.Revision.author_id == None, db.Revision.author_id != bot_user_id)
+        )
+        .filter(
+            or_(
+                db.PageVersion.version_key == None,
+                db.PageVersion.version_key != PDF_EXTRACTED_VERSION_KEY,
+            )
+        )
+        .all()
+    }
+    return [p for p in db_project.pages if p.id not in edited_page_ids]
 
 
 def run_ocr_for_project(
@@ -461,12 +430,11 @@ def run_ocr_for_project(
     language: str = "auto",
     queue: str | None = None,
     use_caption_naming: bool = False,
+    user_id: int | None = None,
 ) -> GroupResult | None:
     """Create a `group` task to run OCR on a project."""
     flask_app = create_config_only_app(app_env)
     with flask_app.app_context():
-        from sqlalchemy import or_
-
         from kalanjiyam.models.batch import BatchItem, BatchJob, BatchOcrPage
 
         session = q.get_session()
@@ -477,16 +445,7 @@ def run_ocr_for_project(
         if not db_project:
             return None
 
-        edited_page_ids = {
-            row[0]
-            for row in session.query(db.Revision.page_id)
-            .filter(db.Revision.project_id == db_project.id)
-            .filter(
-                or_(db.Revision.author_id == None, db.Revision.author_id != bot_user_id)
-            )
-            .all()
-        }
-        unedited_pages = [p for p in db_project.pages if p.id not in edited_page_ids]
+        unedited_pages = _get_unedited_pages(session, db_project, bot_user_id)
 
         if unedited_pages:
             # Create BatchJob and BatchItem for UI-triggered batch OCR
@@ -556,6 +515,7 @@ def run_ocr_for_project(
                 engine=engine,
                 language=language,
                 use_caption_naming=use_caption_naming,
+                user_id=user_id,
             ).set(priority=priority)
             for p in unedited_pages
         )
@@ -582,6 +542,7 @@ def _run_enhanced_ocr_for_page_inner(
     upscale_factor: int = 2,
     force: bool = False,
     use_caption_naming: bool = False,
+    user_id: int | None = None,
 ):
     """Run Enhanced OCR in application context."""
     import io
@@ -839,15 +800,16 @@ def _run_enhanced_ocr_for_page_inner(
                     f"Failed to replace active page image for {project_slug}/{page_slug}: {e}"
                 )
 
-        ocr_response = run_enhanced_ocr(
-            image_path,
-            engine_name=engine,
-            profile=profile,
-            language=language,
-            line_segmentation=line_segmentation,
-            upscale=upscale,
-            upscale_factor=upscale_factor,
-        )
+        with reserved_ocr_credit(project, user_id=user_id):
+            ocr_response = run_enhanced_ocr(
+                image_path,
+                engine_name=engine,
+                profile=profile,
+                language=language,
+                line_segmentation=line_segmentation,
+                upscale=upscale,
+                upscale_factor=upscale_factor,
+            )
 
         # Extract visual elements if blocks are returned
         if ocr_response.blocks:
@@ -863,8 +825,6 @@ def _run_enhanced_ocr_for_page_inner(
                 )
             except Exception as e:
                 logging.exception(f"Failed to crop visual elements: {e}")
-
-        ensure_ocr_quota_for_project(project)
 
         doc = apply_ocr_to_page(page, ocr_response, engine, image_path=image_path)
         session.add(page)
@@ -906,7 +866,6 @@ def _run_enhanced_ocr_for_page_inner(
                 content_format=doc.content_format,
                 version_key=version_key,
             )
-            consume_ocr_credit_for_project(project)
         except Exception as e:
             logging.exception(f"Failed to save revision for enhanced OCR: {e}")
             raise
@@ -1083,21 +1042,26 @@ def run_enhanced_ocr_for_page(
     upscale_factor: int = 2,
     force: bool = False,
     use_caption_naming: bool = False,
+    user_id: int | None = None,
 ):
-    _run_enhanced_ocr_for_page_inner(
-        app_env,
-        project_slug,
-        page_slug,
-        engine,
-        profile,
-        language,
-        save_enhanced_images=save_enhanced_images,
-        line_segmentation=line_segmentation,
-        upscale=upscale,
-        upscale_factor=upscale_factor,
-        force=force,
-        use_caption_naming=use_caption_naming,
-    )
+    try:
+        _run_enhanced_ocr_for_page_inner(
+            app_env,
+            project_slug,
+            page_slug,
+            engine,
+            profile,
+            language,
+            save_enhanced_images=save_enhanced_images,
+            line_segmentation=line_segmentation,
+            upscale=upscale,
+            upscale_factor=upscale_factor,
+            force=force,
+            use_caption_naming=use_caption_naming,
+            user_id=user_id,
+        )
+    except OcrRateLimitError as exc:
+        _retry_rate_limited(self, exc)
 
 
 def run_enhanced_ocr_for_project(
@@ -1112,6 +1076,7 @@ def run_enhanced_ocr_for_project(
     upscale_factor: int = 2,
     queue: str | None = None,
     use_caption_naming: bool = False,
+    user_id: int | None = None,
 ) -> GroupResult | None:
     """Create a `group` task to run Enhanced OCR on a project."""
     flask_app = create_config_only_app(app_env)
@@ -1128,16 +1093,7 @@ def run_enhanced_ocr_for_project(
         if not db_project:
             return None
 
-        edited_page_ids = {
-            row[0]
-            for row in session.query(db.Revision.page_id)
-            .filter(db.Revision.project_id == db_project.id)
-            .filter(
-                or_(db.Revision.author_id == None, db.Revision.author_id != bot_user_id)
-            )
-            .all()
-        }
-        unedited_pages = [p for p in db_project.pages if p.id not in edited_page_ids]
+        unedited_pages = _get_unedited_pages(session, db_project, bot_user_id)
 
         if unedited_pages:
             batch_job = BatchJob(
@@ -1212,6 +1168,7 @@ def run_enhanced_ocr_for_project(
                 upscale=upscale,
                 upscale_factor=upscale_factor,
                 use_caption_naming=use_caption_naming,
+                user_id=user_id,
             ).set(priority=priority)
             for p in unedited_pages
         )

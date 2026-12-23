@@ -56,11 +56,7 @@
 {% block content %}
 <div class="w-full max-w-4xl mx-auto" x-data="createProjectApp()">
 
-  {% if form.errors %}
-  <div class="mb-5 bg-red-50 border border-red-200 rounded-2xl p-4 text-sm text-red-700">
-    {{ mf.show_errors_if_any(form.errors) }}
-  </div>
-  {% endif %}
+  {{ mf.show_errors_if_any(form.errors) }}
 
   <form x-ref="projectForm" action="" method="POST" enctype="multipart/form-data" @submit.prevent="submitForm()">
     {{ form.csrf_token }}
@@ -597,6 +593,8 @@ function createProjectApp() {
       return false;
     },
     getGlossaryDisplayName(name) {
+      const entry = (this.allGlossaries || []).find(g => g.name === name && g.display_name);
+      if (entry) return entry.display_name;
       const lookup = {
         'agri': 'Agriculture',
         'mech': 'Mechanical',
@@ -655,7 +653,7 @@ function createProjectApp() {
         const allImages = files.every(f => /\.(jpe?g|png|webp)$/i.test(f.name.toLowerCase()));
         const allPdfs = files.every(f => f.name.toLowerCase().endsWith('.pdf'));
         if (!allImages && !allPdfs) {
-          alert('{{ _("When uploading multiple files, all files must be either all images (.jpg, .jpeg, .png, .webp) or all PDFs (.pdf).") }}');
+          showToast('{{ _("When uploading multiple files, all files must be either all images (.jpg, .jpeg, .png, .webp) or all PDFs (.pdf).") }}');
           e.target.value = '';
           this.fileCount = 0;
           this.fileName = '';
@@ -695,7 +693,7 @@ function createProjectApp() {
       const isDirect = this.isDocx && this.docxWorkflow === 'direct';
 
       if (isDirect && this.sourceLang === this.targetLang) {
-        alert('{{ _("Source and Target languages must be different.") }}');
+        showToast('{{ _("Source and Target languages must be different.") }}');
         return;
       }
 
@@ -709,7 +707,7 @@ function createProjectApp() {
             totalSize += fileInput.files[i].size;
           }
           if (totalSize > uploadLimitMB * 1024 * 1024) {
-            alert(`Total upload size (${(totalSize / (1024 * 1024)).toFixed(1)}MB) exceeds the allowed limit of ${uploadLimitMB}MB for guest users.`);
+            showToast(`Total upload size (${(totalSize / (1024 * 1024)).toFixed(1)}MB) exceeds the allowed limit of ${uploadLimitMB}MB for guest users.`);
             return;
           }
         }
@@ -737,13 +735,16 @@ function createProjectApp() {
 
       xhr.onload = () => {
         if (xhr.status === 200) {
+          // document.write() keeps this window, so this Alpine instance would also
+          // bind to the new page and every submit would be sent twice.
+          window.Alpine.deferMutations();
           document.open();
           document.write(xhr.responseText);
           document.close();
         } else {
           this.uploading = false;
           this.status = '{{ _('Upload failed. Please try again.') }}';
-          alert('Upload failed: ' + xhr.statusText);
+          showToast('Upload failed: ' + xhr.statusText);
         }
       };
 

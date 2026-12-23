@@ -5,6 +5,7 @@ Provides named enhancement profiles:
 - 'bg_clahe': Illumination normalization / background removal followed by CLAHE
 - 'sharpen': Controlled edge unsharp masking
 - 'text_enhancement': Faint text boost via tone curve and stroke enhancement
+- 'bleed_through': Whitens show-through from the reverse side, keeping grayscale strokes
 """
 
 from __future__ import annotations
@@ -63,6 +64,13 @@ class PreprocessingConfig:
     hybrid_lambda_post: float = 15.0
     hybrid_min_cc_area: int = 6
 
+    # Bleed-through removal parameters. The levels are fractions of the way from
+    # ink gray to paper white: a stroke must reach `strong` somewhere to be kept,
+    # and then keeps its connected pixels down to `weak`.
+    bleed_strong_level: float = 0.45
+    bleed_weak_level: float = 0.70
+    bleed_max_ink_gray: int = 150
+
 
 DEFAULT_PREPROCESSING_CONFIG = PreprocessingConfig()
 
@@ -72,6 +80,7 @@ SUPPORTED_ENHANCEMENT_PROFILES = (
     "sharpen",
     "text_enhancement",
     "hybrid_binarization",
+    "bleed_through",
 )
 
 PROFILE_ALIASES = {
@@ -85,6 +94,7 @@ PROFILE_ALIASES = {
     "hybrid_binarize": "hybrid_binarization",
     "binarize": "hybrid_binarization",
     "binarization": "hybrid_binarization",
+    "show_through": "bleed_through",
 }
 
 
@@ -314,6 +324,48 @@ def apply_hybrid_binarization(
     return result_img
 
 
+def apply_bleed_through_removal(
+    img: Image.Image,
+    config: PreprocessingConfig = DEFAULT_PREPROCESSING_CONFIG,
+) -> Image.Image:
+    """Whiten print showing through from the reverse of thin paper.
+
+    Unlike binarization, the kept strokes retain their grayscale edges, so small
+    counters and vowel signs are not filled in or broken. Dark ink only locates
+    the text; anything not connected to dark ink becomes white. Genuinely faint
+    pictures on the page are therefore removed too.
+    """
+    import cv2
+    import numpy as np
+
+    gray = np.asarray(img.convert("L"))
+
+    # Flatten the paper. The floor stops large dark areas from passing as paper.
+    k = min(max(15, min(gray.shape) // 25), 255) | 1
+    closed = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
+    paper = cv2.medianBlur(closed, min(k, 255)).astype(np.float32)
+    paper = np.maximum(paper, max(1.0, 0.6 * float(np.percentile(paper, 75))))
+    norm = np.clip(gray / paper * 255.0, 0, 255).astype(np.uint8)
+
+    otsu, _ = cv2.threshold(norm, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    ink = float(np.median(norm[norm <= otsu])) if (norm <= otsu).any() else 255.0
+    if ink > config.bleed_max_ink_gray:
+        # No dark ink to tell apart from show-through: don't erase a faint page.
+        return img.copy()
+
+    strong = norm <= ink + config.bleed_strong_level * (255 - ink)
+    weak = norm <= ink + config.bleed_weak_level * (255 - ink)
+    count, labels = cv2.connectedComponents(weak.astype(np.uint8), connectivity=8)
+    keep = np.zeros(count, dtype=bool)
+    keep[np.unique(labels[strong])] = True
+    keep[0] = False
+    # One extra pixel keeps the soft outer edge of each stroke.
+    mask = cv2.dilate(keep[labels].astype(np.uint8), np.ones((3, 3), np.uint8))
+
+    result = Image.fromarray(np.where(mask, norm, 255).astype(np.uint8))
+    return result.convert("RGB") if img.mode == "RGB" else result
+
+
 # Pipeline registry mapping profile identifiers to their preprocessing functions
 PipelineFunc = Callable[[Image.Image, PreprocessingConfig], Image.Image]
 
@@ -331,6 +383,7 @@ PREPROCESSING_REGISTRY: dict[str, PipelineFunc] = {
     "hybrid_binarize": apply_hybrid_binarization,
     "binarize": apply_hybrid_binarization,
     "binarization": apply_hybrid_binarization,
+    "bleed_through": apply_bleed_through_removal,
 }
 
 

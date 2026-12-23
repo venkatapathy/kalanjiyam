@@ -137,6 +137,13 @@ def create_app(config_env: str):
             csrf_token=generate_csrf(),
             is_restricted_ocr_user=is_restricted_ocr_user,
             kalanjiyam_locales=LOCALES,
+            # Only report browser errors from production, matching the server.
+            sentry_browser_dsn=(
+                config_spec.SENTRY_BROWSER_DSN
+                if config_env == config.PRODUCTION
+                else None
+            ),
+            sentry_environment=config_env,
         )
 
     login_manager = auth_manager.create_login_manager()
@@ -211,7 +218,7 @@ def create_app(config_env: str):
     # Admin functionality is now integrated into the main Flask-Admin interface
 
     # Debug-only routes for local development.
-    if app.debug or config.TESTING:
+    if app.debug or app.testing:
         from kalanjiyam.views.debug import bp as debug_bp
 
         app.register_blueprint(debug_bp, url_prefix="/debug")

@@ -5,6 +5,7 @@ import logging
 from datetime import datetime
 from celery.result import GroupResult, AsyncResult
 from kalanjiyam.tasks import app as celery_app
+from kalanjiyam.utils.slug_claims import release_slugs
 
 LOG = logging.getLogger(__name__)
 
@@ -364,6 +365,9 @@ def cancel_user_task(user_identifier, task_id):
                     r.revoke(terminate=True)
             except Exception as e:
                 LOG.warning(f"Error revoking Celery task {task_id}: {e}")
+
+            # A revoked task may never run its own cleanup.
+            release_slugs((info.get('extra_info') or {}).get('claimed_slugs') or [])
 
             if task_type == 'multi_batch':
                 job_id = (info.get('extra_info') or {}).get('job_id')

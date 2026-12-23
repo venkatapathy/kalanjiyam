@@ -7,6 +7,9 @@
     <meta name="description" content="{% block meta_description %}A breakthrough digital library platform powered by BharatGen. Preserve and study traditional heritage texts through collaborative proofing, digital preservation, and community-driven knowledge sharing.{% endblock %}">
     <meta name="keywords" content="{% block meta_keywords %}knowledge systems, digital library, traditional literature, manuscripts, palm-leaf manuscripts, spiritual knowledge, tamil literature, heritage texts, digital preservation, bharatgen{% endblock %}">
     <meta name="author" content="Kalanjiyam">
+    {% if sentry_browser_dsn %}
+    <meta name="sentry-dsn" content="{{ sentry_browser_dsn }}" data-environment="{{ sentry_environment }}">
+    {% endif %}
     <meta name="robots" content="{% block meta_robots %}index, follow{% endblock %}">
     <meta property="og:title" content="{% block og_title %}{{ self.title() }}{% endblock %}">
     <meta property="og:description" content="{{ self.meta_description() }}">
@@ -25,6 +28,7 @@
     <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
     <link rel="stylesheet" href="{{ asset('gen/style.css') }}">
     <link rel="stylesheet" href="{{ asset('gen/main.css') }}">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap">
     {% block extra_css %}{% endblock %}
     {% block extra_head %}{% endblock %}
     <script>
@@ -44,6 +48,7 @@
         document.cookie = "device_fingerprint=" + fp + "; expires=" + d.toUTCString() + "; path=/; SameSite=Lax";
       })();
     </script>
+    {% include 'include/toasts.html' %}
 </head>
 <body class="{% block body_class %}flex flex-col min-h-screen page-scrollable{% endblock %}">
     {% block body %}

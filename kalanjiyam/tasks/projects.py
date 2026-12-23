@@ -17,8 +17,82 @@ from kalanjiyam import queries as q
 from kalanjiyam.tasks import app
 from kalanjiyam.tasks.utils import CeleryTaskStatus, TaskStatus
 from kalanjiyam.utils.quotas import add_storage_usage_for_project
+from kalanjiyam.utils.slug_claims import release_slugs
 from kalanjiyam.utils.storage import Storage, get_storage, page_image_key
 from config import create_config_only_app
+
+
+def _process_pdf_pages(
+    pdf_path: Path,
+    slug: str,
+    storage: Storage,
+    task_status: TaskStatus,
+    org_slug: str = "open-tenant",
+    *,
+    pdf_extract_mode: str = "auto",
+    pdf_extract_options: dict | None = None,
+) -> tuple[int, dict[int, tuple[int, int]], dict, dict]:
+    """Render PDF pages to 200 DPI JPGs and extract formatted content if machine-readable.
+
+    Always converts every PDF page into a JPG page image so that the image is
+    available in the proofing viewer and for optional OCR if the user prefers.
+    When ``pdf_extract_mode != "ocr_only"`` and a page is machine-readable,
+    structured blocks with formatting and coordinates are extracted without OCR.
+    """
+    from kalanjiyam.utils.pdf_extract import (
+        PdfExtractOptions,
+        analyze_pdf_readability,
+        extract_page_document_from_pdf_page,
+    )
+
+    doc = fitz.open(pdf_path)
+    extract_enabled = pdf_extract_mode != "ocr_only"
+    readability = analyze_pdf_readability(doc) if extract_enabled else {
+        "total_pages": doc.page_count,
+        "readable_pages": [],
+        "is_machine_readable": False,
+        "body_font_size": 11.0,
+    }
+    readable_pages_set = set(readability.get("readable_pages") or [])
+    opts = PdfExtractOptions.from_dict(pdf_extract_options)
+    body_font_size = float(readability.get("body_font_size") or 11.0)
+
+    page_dimensions: dict[int, tuple[int, int]] = {}
+    extracted_docs: dict = {}
+
+    task_status.progress(0, doc.page_count, doc_type="pdf")
+    try:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for page in doc:
+                n = page.number + 1
+                pix = page.get_pixmap(dpi=200)
+                page_dimensions[n] = (int(pix.width), int(pix.height))
+
+                tmp_path = Path(tmp_dir) / f"{n}.jpg"
+                pix.pil_save(tmp_path, optimize=True)
+                storage.save(page_image_key(slug, str(n), org_slug=org_slug), tmp_path)
+                tmp_path.unlink()
+
+                if extract_enabled and n in readable_pages_set:
+                    page_img = pix.pil_image() if opts.extract_images else None
+                    page_doc = extract_page_document_from_pdf_page(
+                        page,
+                        page_width_px=pix.width,
+                        page_height_px=pix.height,
+                        body_font_size=body_font_size,
+                        options=opts,
+                        page_image=page_img,
+                        project_slug=slug,
+                        storage=storage,
+                        org_slug=org_slug,
+                    )
+                    if page_doc.blocks:
+                        extracted_docs[n] = page_doc
+
+                task_status.progress(n, doc.page_count, doc_type="pdf")
+        return doc.page_count, page_dimensions, extracted_docs, readability
+    finally:
+        doc.close()
 
 
 def _split_pdf_into_pages(
@@ -33,18 +107,15 @@ def _split_pdf_into_pages(
     :param storage: the storage backend to save page images to.
     :return: the page count, which we use downstream.
     """
-    doc = fitz.open(pdf_path)
-    task_status.progress(0, doc.page_count, doc_type="pdf")
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        for page in doc:
-            n = page.number + 1
-            pix = page.get_pixmap(dpi=200)
-            tmp_path = Path(tmp_dir) / f"{n}.jpg"
-            pix.pil_save(tmp_path, optimize=True)
-            storage.save(page_image_key(slug, str(n), org_slug=org_slug), tmp_path)
-            tmp_path.unlink()
-            task_status.progress(n, doc.page_count, doc_type="pdf")
-    return doc.page_count
+    num_pages, _, _, _ = _process_pdf_pages(
+        pdf_path,
+        slug,
+        storage,
+        task_status,
+        org_slug=org_slug,
+        pdf_extract_mode="ocr_only",
+    )
+    return num_pages
 
 
 def process_page_image_for_storage(im: Image.Image) -> Image.Image:
@@ -699,6 +770,8 @@ def create_project_inner(
     org_slug: str = "open-tenant",
     folder: str | None = None,
     tags: list | str | None = None,
+    pdf_extract_mode: str = "auto",
+    pdf_extract_options: dict | None = None,
 ):
     """Split the given PDF, DOCX, or images into pages and register the project on the database."""
     logging.info(
@@ -708,6 +781,17 @@ def create_project_inner(
     app = create_config_only_app(app_environment)
     with app.app_context():
         session = q.get_session()
+        if org_slug == "open-tenant" and creator_id:
+            creator = session.query(db.User).filter_by(id=creator_id).first()
+            if creator:
+                from kalanjiyam.utils.org_access import user_organization_id
+
+                creator_org_id = user_organization_id(creator)
+                if creator_org_id:
+                    target_group = session.query(db.Group).filter_by(id=creator_org_id).first()
+                    if target_group:
+                        org_slug = target_group.slug
+
         base_slug = slugify(display_title) or "project"
         slug = base_slug
         counter = 2
@@ -938,9 +1022,17 @@ def create_project_inner(
             elif pdf_path.exists():
                 pdf_size_bytes = pdf_path.stat().st_size
 
-            num_pages = _split_pdf_into_pages(pdf_path, slug, storage, task_status, org_slug=org_slug)
+            num_pages, page_dimensions, extracted_docs, readability = _process_pdf_pages(
+                pdf_path,
+                slug,
+                storage,
+                task_status,
+                org_slug=org_slug,
+                pdf_extract_mode=pdf_extract_mode,
+                pdf_extract_options=pdf_extract_options,
+            )
             require_org = bool(app.config.get("DEFAULT_PROJECT_REQUIRES_ORG", True))
-            _add_project_to_database(
+            db_project = _add_project_to_database(
                 display_title=display_title,
                 slug=slug,
                 num_pages=num_pages,
@@ -952,18 +1044,98 @@ def create_project_inner(
                 tags=tags,
             )
 
-            # Update DB project metadata and metrics log
-            db_project = session.query(db.Project).filter_by(slug=slug).one()
+            # Update DB pages with dimensions and extracted text/blocks for machine-readable pages
+            from kalanjiyam import consts
+            from kalanjiyam.utils.document_storage import save_revision_document
+            from kalanjiyam.utils.pdf_extract import PDF_EXTRACTED_VERSION_KEY
+
+            bot_user = q.user(consts.BOT_USERNAME)
+            unreviewed = session.query(db.PageStatus).filter_by(name="reviewed-0").one()
+            page_map = {
+                p.slug: p
+                for p in session.query(db.Page).filter_by(project_id=db_project.id).all()
+            }
+            page_ids = [p.id for p in page_map.values()]
+            existing_pv_map = (
+                {
+                    pv.page_id: pv
+                    for pv in session.query(db.PageVersion)
+                    .filter(
+                        db.PageVersion.page_id.in_(page_ids),
+                        db.PageVersion.version_key == PDF_EXTRACTED_VERSION_KEY,
+                    )
+                    .all()
+                }
+                if page_ids and extracted_docs
+                else {}
+            )
+
+            for page_num, (pw, ph) in page_dimensions.items():
+                db_page = page_map.get(str(page_num))
+                if not db_page:
+                    continue
+                db_page.page_width = pw
+                db_page.page_height = ph
+
+                page_doc = extracted_docs.get(page_num)
+                if page_doc:
+                    pv = existing_pv_map.get(db_page.id)
+                    if pv and pv.revisions:
+                        continue
+                    if not pv:
+                        pv = db.PageVersion(
+                            page_id=db_page.id,
+                            version_key=PDF_EXTRACTED_VERSION_KEY,
+                            version=1,
+                        )
+                        session.add(pv)
+                        session.flush()
+
+                    doc_dict = page_doc.to_dict()
+                    rev = db.Revision(
+                        project=db_project,
+                        page=db_page,
+                        page_version=pv,
+                        author_id=bot_user.id if bot_user else None,
+                        status_id=unreviewed.id,
+                        summary="Extracted from machine-readable PDF",
+                        content=page_doc.to_plain_text(),
+                        content_format=page_doc.content_format,
+                        document=None,
+                    )
+                    session.add(rev)
+                    session.flush()
+
+                    if not save_revision_document(rev, doc_dict):
+                        rev.document = doc_dict
+
             meta = db_project.extracted_metadata or {}
             if "source_file" not in meta or not isinstance(meta["source_file"], dict):
                 meta["source_file"] = {}
             meta["source_file"]["size_bytes"] = pdf_size_bytes
             meta["source_file"]["type"] = "pdf"
             meta["source_file"]["deleted_after_extraction"] = True
+            meta["source_file"]["pdf_extract_mode"] = pdf_extract_mode
+            meta["source_file"]["is_machine_readable"] = bool(readability.get("is_machine_readable"))
+            meta["source_file"]["extracted_pages_count"] = len(extracted_docs)
+            meta["source_file"]["total_pages"] = num_pages
+            meta["source_file"]["ocr_tokens_saved"] = len(extracted_docs) > 0
             db_project.extracted_metadata = meta
             from sqlalchemy.orm.attributes import flag_modified
             flag_modified(db_project, "extracted_metadata")
             session.commit()
+
+            if extracted_docs:
+                try:
+                    from kalanjiyam.tasks.search_index import enqueue_project
+
+                    enqueue_project(db_project.id)
+                except Exception:
+                    logging.warning(
+                        "Could not schedule search indexing for extracted PDF project %s",
+                        slug,
+                        exc_info=True,
+                    )
 
             from kalanjiyam.utils.metrics import record_metric
             from kalanjiyam.utils.org_access import user_organization_id
@@ -980,6 +1152,10 @@ def create_project_inner(
                     "pdf_key": pdf_key,
                     "source_file_size_bytes": pdf_size_bytes,
                     "num_pages": num_pages,
+                    "pdf_extract_mode": pdf_extract_mode,
+                    "is_machine_readable": bool(readability.get("is_machine_readable")),
+                    "extracted_pages_count": len(extracted_docs),
+                    "ocr_tokens_saved": len(extracted_docs) > 0,
                 },
             )
 
@@ -1013,22 +1189,29 @@ def create_project(
     org_slug: str = "open-tenant",
     folder: str | None = None,
     tags: list | str | None = None,
+    pdf_extract_mode: str = "auto",
+    pdf_extract_options: dict | None = None,
 ):
     """Split the given PDF, DOCX, or images into pages and register the project on the database."""
     task_status = CeleryTaskStatus(self)
-    return create_project_inner(
-        display_title=display_title,
-        pdf_key=pdf_key,
-        docx_key=docx_key,
-        image_keys=image_keys,
-        app_environment=app_environment,
-        creator_id=creator_id,
-        fingerprint_id=fingerprint_id,
-        task_status=task_status,
-        org_slug=org_slug,
-        folder=folder,
-        tags=tags,
-    )
+    try:
+        return create_project_inner(
+            display_title=display_title,
+            pdf_key=pdf_key,
+            docx_key=docx_key,
+            image_keys=image_keys,
+            app_environment=app_environment,
+            creator_id=creator_id,
+            fingerprint_id=fingerprint_id,
+            task_status=task_status,
+            org_slug=org_slug,
+            folder=folder,
+            tags=tags,
+            pdf_extract_mode=pdf_extract_mode,
+            pdf_extract_options=pdf_extract_options,
+        )
+    finally:
+        release_slugs([slugify(display_title) or "project"])
 
 
 def create_batch_image_projects_inner(
@@ -1095,16 +1278,19 @@ def create_batch_image_projects(
 ):
     """Celery task to create multiple separate 1-page projects from a batch of images."""
     task_status = CeleryTaskStatus(self)
-    return create_batch_image_projects_inner(
-        projects_data=projects_data,
-        app_environment=app_environment,
-        creator_id=creator_id,
-        fingerprint_id=fingerprint_id,
-        task_status=task_status,
-        org_slug=org_slug,
-        folder=folder,
-        tags=tags,
-    )
+    try:
+        return create_batch_image_projects_inner(
+            projects_data=projects_data,
+            app_environment=app_environment,
+            creator_id=creator_id,
+            fingerprint_id=fingerprint_id,
+            task_status=task_status,
+            org_slug=org_slug,
+            folder=folder,
+            tags=tags,
+        )
+    finally:
+        release_slugs([item.get("slug") for item in projects_data])
 
 
 def create_batch_pdf_projects_inner(
@@ -1117,6 +1303,8 @@ def create_batch_pdf_projects_inner(
     org_slug: str = "open-tenant",
     folder: str | None = None,
     tags: list | str | None = None,
+    pdf_extract_mode: str = "auto",
+    pdf_extract_options: dict | None = None,
 ):
     """Create multiple separate projects from a batch of PDFs (PDF pages to JPGs)."""
     total = len(projects_data)
@@ -1130,6 +1318,8 @@ def create_batch_pdf_projects_inner(
         item_folder = item.get("folder", folder)
         item_tags = item.get("tags", tags)
         item_org_slug = item.get("org_slug", org_slug)
+        item_mode = item.get("pdf_extract_mode", pdf_extract_mode)
+        item_opts = item.get("pdf_extract_options", pdf_extract_options)
         from kalanjiyam.tasks.utils import LocalTaskStatus
 
         local_status = LocalTaskStatus()
@@ -1143,6 +1333,8 @@ def create_batch_pdf_projects_inner(
             org_slug=item_org_slug,
             folder=item_folder,
             tags=item_tags,
+            pdf_extract_mode=item_mode,
+            pdf_extract_options=item_opts,
         )
         created_slugs.append(res["slug"])
         task_status.progress(idx, total, doc_type="batch_pdfs")
@@ -1168,19 +1360,26 @@ def create_batch_pdf_projects(
     org_slug: str = "open-tenant",
     folder: str | None = None,
     tags: list | str | None = None,
+    pdf_extract_mode: str = "auto",
+    pdf_extract_options: dict | None = None,
 ):
     """Celery task to batch process PDFs into separate projects."""
     task_status = CeleryTaskStatus(self)
-    return create_batch_pdf_projects_inner(
-        projects_data=projects_data,
-        app_environment=app_environment,
-        creator_id=creator_id,
-        fingerprint_id=fingerprint_id,
-        task_status=task_status,
-        org_slug=org_slug,
-        folder=folder,
-        tags=tags,
-    )
+    try:
+        return create_batch_pdf_projects_inner(
+            projects_data=projects_data,
+            app_environment=app_environment,
+            creator_id=creator_id,
+            fingerprint_id=fingerprint_id,
+            task_status=task_status,
+            org_slug=org_slug,
+            folder=folder,
+            tags=tags,
+            pdf_extract_mode=pdf_extract_mode,
+            pdf_extract_options=pdf_extract_options,
+        )
+    finally:
+        release_slugs([item.get("slug") for item in projects_data])
 
 
 @app.task(bind=True)

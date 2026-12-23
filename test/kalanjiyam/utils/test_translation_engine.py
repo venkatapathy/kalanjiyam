@@ -67,12 +67,16 @@ class TestTranslationEngineFactory:
     
     def test_get_supported_engines(self):
         """Test getting supported engines."""
-        engines = TranslationEngineFactory.get_supported_engines()
+        with patch(
+            "kalanjiyam.utils.translation_engine.get_available_translation_engines",
+            return_value=[],
+        ):
+            engines = TranslationEngineFactory.get_supported_engines()
         assert "indictrans3" in engines
+        assert "indictrans2" in engines
         assert "indic_translate" in engines
         assert "llm_gemma" in engines
-        assert "param_lc_translate_ep4" in engines
-        assert "indictrans2" not in engines
+        assert "param_translate" in engines
         assert "google" not in engines
         assert "openai" not in engines
     
@@ -88,11 +92,11 @@ class TestTranslationEngineFactory:
         assert isinstance(engine, LlmGemmaTranslateEngine)
         assert engine.model_name == "gemma-4"
 
-    def test_create_param_lc_translate_engine(self):
-        """Test creating param_lc_translate_ep4 engine."""
-        engine = TranslationEngineFactory.create("param_lc_translate_ep4")
+    def test_create_param_translate_engine(self):
+        """Test creating param_translate engine."""
+        engine = TranslationEngineFactory.create("param_translate")
         assert isinstance(engine, BharatGenTranslateEngine)
-        assert engine.model_name == "param_lc_translate_ep4"
+        assert engine.model_name == "param-translate"
 
     def test_create_indic_translate_engine(self):
         """Test creating indic_translate engine."""
@@ -244,7 +248,10 @@ class TestIndicTransEngine:
             
             mock_client.post.assert_called_once()
             call_kwargs = mock_client.post.call_args[1]
-            assert call_kwargs["headers"] == {"X-API-Key": "test-secret-key"}
+            assert call_kwargs["headers"] == {
+                "X-API-Key": "test-secret-key",
+                "Authorization": "Bearer test-secret-key",
+            }
 
     @patch('httpx.Client')
     def test_translate_with_glossary(self, mock_client_class):
@@ -318,12 +325,10 @@ class TestBharatGenTranslateEngine:
             mock_client.post.assert_called_once()
             call_kwargs = mock_client.post.call_args[1]
             assert call_kwargs["headers"]["Authorization"] == "Bearer test-token"
-            assert call_kwargs["json"]["model"] == "param_lc_translate_ep4"
-            assert call_kwargs["json"]["temperature"] == 0.1
-            assert call_kwargs["json"]["repetition_penalty"] == 1.02
-            assert call_kwargs["json"]["max_length"] == 2048
-            assert call_kwargs["json"]["chat_template_kwargs"] == {"enable_thinking": True}
-            assert "You are a professional machine translation system." in call_kwargs["json"]["messages"][0]["content"]
+            assert call_kwargs["json"]["model"] == "param-translate"
+            assert call_kwargs["json"]["temperature"] == 0.0
+            assert "literal machine translation engine" in call_kwargs["json"]["messages"][0]["content"]
+            assert "Do NOT complete, continue" in call_kwargs["json"]["messages"][0]["content"]
             assert "Translate the following text from English to Hindi:" in call_kwargs["json"]["messages"][1]["content"]
 
     @patch('httpx.Client')
@@ -444,7 +449,9 @@ class TestAvailableTranslationEngines:
             {"model_name": "ai4bharat/indictrans3"},
             {"model_name": "bodhan-ai/indic-translate"}
         ]
-        mock_client.get.return_value = mock_response
+        mock_404 = Mock()
+        mock_404.status_code = 404
+        mock_client.get.side_effect = [mock_response, mock_404]
 
         from flask import Flask
         app = Flask("test_app")
@@ -453,19 +460,67 @@ class TestAvailableTranslationEngines:
 
         with app.app_context():
             engines = get_available_translation_engines()
-            assert len(engines) == 4
+            assert len(engines) == 2
             assert engines[0]["value"] == "indictrans3"
             assert engines[0]["label"] == "IndicTrans v3"
             assert engines[1]["value"] == "indic_translate"
             assert engines[1]["label"] == "Indic-Translate"
-            assert engines[2]["value"] == "llm_gemma"
-            assert engines[2]["label"] == "LLM Gemma"
-            assert engines[3]["value"] == "param_lc_translate_ep4"
-            assert engines[3]["label"] == "Param LC Translate EP4"
 
-            mock_client.get.assert_called_once()
-            call_kwargs = mock_client.get.call_args[1]
-            assert call_kwargs["headers"] == {"X-API-Key": "test-api-key"}
+            call_kwargs = mock_client.get.call_args_list[0][1]
+            assert call_kwargs["headers"] == {
+                "Authorization": "Bearer test-api-key",
+                "X-API-Key": "test-api-key",
+            }
+
+    @patch('httpx.Client')
+    def test_get_available_translation_engines_filters_litellm_live(self, mock_client_class):
+        """Filter /v1/models by LiteLLM /model/info + /health so down models are excluded."""
+        mock_client = Mock()
+        mock_client_class.return_value.__enter__.return_value = mock_client
+
+        models_resp = Mock(status_code=200)
+        models_resp.json.return_value = {
+            "data": [
+                {"id": "bharatgen-param"},
+                {"id": "gemma-4"},
+                {"id": "indic-translate"},
+            ]
+        }
+        info_resp = Mock(status_code=200)
+        info_resp.json.return_value = {
+            "data": [
+                {"model_name": "gemma-4", "model_info": {"id": "id-gemma"}},
+                {"model_name": "bharatgen-param", "model_info": {"id": "id-param"}},
+            ]
+        }
+        health_resp = Mock(status_code=200)
+        health_resp.json.return_value = {
+            "healthy_endpoints": [{"model_id": "id-gemma"}]
+        }
+        mock_client.get.side_effect = [models_resp, info_resp, health_resp]
+
+        from flask import Flask
+        app = Flask("test_app")
+        app.config["TRANSLATION_SERVICE_URL"] = "http://10.195.100.51:4000/v1"
+
+        with app.app_context():
+            engines = get_available_translation_engines()
+            assert [e["value"] for e in engines] == ["llm_gemma"]
+
+    @patch('httpx.Client')
+    def test_get_available_translation_engines_when_down(self, mock_client_class):
+        """When translation services are unreachable, return an empty list (no down models)."""
+        mock_client = Mock()
+        mock_client_class.return_value.__enter__.return_value = mock_client
+        mock_client.get.side_effect = RuntimeError("Connection refused")
+
+        from flask import Flask
+        app = Flask("test_app")
+        app.config["TRANSLATION_SERVICE_URL"] = "http://localhost:8888"
+
+        with app.app_context():
+            engines = get_available_translation_engines()
+            assert engines == []
 
 
 class TestTranslateTextFunction:
@@ -501,7 +556,7 @@ class TestTranslationMaskingAndChoices:
         assert normalize_translation_engine("1") == "indictrans3"
         assert normalize_translation_engine("2") == "indic_translate"
         assert normalize_translation_engine("3") == "llm_gemma"
-        assert normalize_translation_engine("4") == "param_lc_translate_ep4"
+        assert normalize_translation_engine("4") == "param_translate"
 
         # Legacy numeric keys
         assert normalize_translation_engine("5") == "indictrans3"
@@ -517,14 +572,15 @@ class TestTranslationMaskingAndChoices:
         assert normalize_translation_engine("llm-gemma") == "llm_gemma"
         assert normalize_translation_engine("llm_gemma") == "llm_gemma"
         assert normalize_translation_engine("gemma") == "llm_gemma"
-        assert normalize_translation_engine("param") == "param_lc_translate_ep4"
-        assert normalize_translation_engine("param-lc-translate-ep4") == "param_lc_translate_ep4"
+        assert normalize_translation_engine("param") == "param_translate"
+        assert normalize_translation_engine("param-translate") == "param_translate"
+        assert normalize_translation_engine("param-lc-translate-ep4") == "param_translate"
 
         # Canonical names unchanged
         assert normalize_translation_engine("indictrans3") == "indictrans3"
         assert normalize_translation_engine("indic_translate") == "indic_translate"
         assert normalize_translation_engine("llm_gemma") == "llm_gemma"
-        assert normalize_translation_engine("param_lc_translate_ep4") == "param_lc_translate_ep4"
+        assert normalize_translation_engine("param_translate") == "param_translate"
 
     def test_build_translation_choices_regular_user(self):
         from kalanjiyam.utils.translation_engine import build_translation_choices
@@ -533,7 +589,7 @@ class TestTranslationMaskingAndChoices:
             {"value": "indictrans3", "label": "IndicTrans v3"},
             {"value": "indic_translate", "label": "Indic-Translate"},
             {"value": "llm_gemma", "label": "LLM Gemma"},
-            {"value": "param_lc_translate_ep4", "label": "Param LC Translate EP4"},
+            {"value": "param_translate", "label": "Param Translate"},
         ]
         choices = build_translation_choices(
             available_engines=engines,
@@ -567,7 +623,7 @@ class TestTranslationMaskingAndChoices:
             {"value": "indictrans3", "label": "IndicTrans v3"},
             {"value": "indic_translate", "label": "Indic-Translate"},
             {"value": "llm_gemma", "label": "LLM Gemma"},
-            {"value": "param_lc_translate_ep4", "label": "Param LC Translate EP4"},
+            {"value": "param_translate", "label": "Param Translate"},
         ]
         choices = build_translation_choices(
             available_engines=engines,
@@ -590,7 +646,7 @@ class TestTranslationMaskingAndChoices:
         assert choices[2]["is_recommended"] is True
 
         assert choices[3]["value"] == "4"
-        assert choices[3]["label"] == "Param LC Translate EP4"
+        assert choices[3]["label"] == "Param Translate"
 
     def test_factory_with_numeric_keys(self):
         # Should be able to create engines by numeric ID
@@ -608,7 +664,7 @@ class TestTranslationMaskingAndChoices:
 
         engine4 = TranslationEngineFactory.create("4")
         assert isinstance(engine4, BharatGenTranslateEngine)
-        assert engine4.model_name == "param_lc_translate_ep4"
+        assert engine4.model_name == "param-translate"
 
         # Legacy numbers
         engine5 = TranslationEngineFactory.create("5")
@@ -637,6 +693,8 @@ class TestTranslationMaskingAndChoices:
         assert TranslationEngineFactory.is_supported("indic_translate") is True
         assert TranslationEngineFactory.is_supported("llm_gemma") is True
         assert TranslationEngineFactory.is_supported("llm-gemma") is True
+        assert TranslationEngineFactory.is_supported("param_translate") is True
+        assert TranslationEngineFactory.is_supported("param-translate") is True
         assert TranslationEngineFactory.is_supported("param_lc_translate_ep4") is True
         assert TranslationEngineFactory.is_supported("unsupported") is False
 
@@ -702,6 +760,8 @@ class TestLlmGemmaTranslateEngine:
             assert call_kwargs["headers"]["X-API-Key"] == "test-secret"
             assert call_kwargs["headers"]["Content-Type"] == "application/json"
             assert call_kwargs["json"]["model"] == "gemma-4"
+            assert call_kwargs["json"]["temperature"] == 0.0
+            assert "Do NOT complete, continue" in call_kwargs["json"]["messages"][0]["content"]
             assert "Translate the following text from Hindi to English" in call_kwargs["json"]["messages"][0]["content"]
             assert "नमस्ते दुनिया" in call_kwargs["json"]["messages"][0]["content"]
 
@@ -818,3 +878,140 @@ class TestLlmGemmaTranslateEngine:
             assert call_url == "http://10.195.100.51:4000/v1/chat/completions"
             assert mock_client.post.call_args[1]["headers"]["X-API-Key"] == "sk-test"
             assert mock_client.post.call_args[1]["headers"]["Authorization"] == "Bearer sk-test"
+
+
+class TestMixedLanguageTranslationHelpers:
+    def test_sentence_split_and_is_matching_language(self):
+        from kalanjiyam.utils.translation_engine import (
+            SENTENCE_SPLIT_REGEX,
+            is_matching_language,
+        )
+
+        line = "1. (a) Direction and distance from P.S. (पोलीस ठाण्या पासून दिशा आणि अंतर): पश्चिम, 35 कि.मी. Beat No. (बीट क्र.):"
+        assert SENTENCE_SPLIT_REGEX.split(line) == [line]
+        assert is_matching_language("१८८७", "mr") is True
+        assert is_matching_language("2026", "mr") is False
+        assert is_matching_language("FIRST INFORMATION REPORT", "mr") is False
+
+    def test_translate_remaining_source_spans_mixed_marathi_english(self):
+        from kalanjiyam.utils.translation_engine import (
+            TranslationEngine,
+            TranslationResponse,
+            translate_text,
+        )
+
+        class MockMixedEngine(TranslationEngine):
+            def __init__(self):
+                self.calls = []
+
+            def translate(self, text, source_lang, target_lang, **kwargs):
+                self.calls.append(text)
+                if "District (जिल्हा)" in text:
+                    # Simulate model leaving Devanagari portions untranslated in mixed line
+                    return TranslationResponse(
+                        translated_text=text,
+                        source_language=source_lang,
+                        target_language=target_lang,
+                        engine="mock",
+                    )
+                mapping = {
+                    "जिल्हा": "District",
+                    "धुळे": "Dhule",
+                    "पोलीस ठाणे": "Police Station",
+                    "धुळे तालुका": "Dhule Taluka",
+                    "वर्ष": "Year",
+                }
+                parts = [mapping.get(s.strip(), s.strip()) for s in text.split("\n\n")]
+                return TranslationResponse(
+                    translated_text="\n\n".join(parts),
+                    source_language=source_lang,
+                    target_language=target_lang,
+                    engine="mock",
+                )
+
+            def get_supported_languages(self):
+                return ["mr", "en"]
+
+        mock_engine = MockMixedEngine()
+        with patch(
+            "kalanjiyam.utils.translation_engine.TranslationEngineFactory.create",
+            return_value=mock_engine,
+        ):
+            resp = translate_text(
+                "1. District (जिल्हा): धुळे P.S. (पोलीस ठाणे): धुळे तालुका Year (वर्ष): 2026",
+                "mr",
+                "en",
+                "param_translate",
+            )
+        assert resp.translated_text == (
+            "1. District (District): Dhule P.S. (Police Station): Dhule Taluka Year (Year): 2026"
+        )
+        assert len(mock_engine.calls) == 2
+
+    def test_sentence_split_does_not_break_abbreviations(self):
+        from kalanjiyam.utils.translation_engine import SENTENCE_SPLIT_REGEX
+
+        sub_line = "Sub. : Request to be referee for the PhD thesis."
+        assert SENTENCE_SPLIT_REGEX.split(sub_line) == [sub_line]
+
+        hon_line = "An honorarium of <Amount Rs. 12500/- (for referee)> will be paid."
+        assert SENTENCE_SPLIT_REGEX.split(hon_line) == [hon_line]
+
+    @patch("httpx.Client")
+    def test_get_available_translation_engines_manch_gateway_models(self, mock_client_class):
+        """manch-gateway models map gemma-4-31b -> llm_gemma and param-translate -> param_translate."""
+        mock_client = Mock()
+        mock_client_class.return_value.__enter__.return_value = mock_client
+
+        models_resp = Mock(status_code=200)
+        models_resp.json.return_value = {
+            "data": [
+                {"id": "chandra-ocr"},
+                {"id": "gemma-4-31b"},
+                {"id": "param-17B-Thinking-LC4"},
+                {"id": "param-translate"},
+            ]
+        }
+        info_resp = Mock(status_code=404)
+        mock_client.get.side_effect = [models_resp, info_resp]
+
+        from flask import Flask
+        app = Flask("test_app")
+        app.config["TRANSLATION_SERVICE_URL"] = "http://host.docker.internal:18080/v1"
+
+        with app.app_context():
+            engines = get_available_translation_engines()
+            by_val = {e["value"]: e for e in engines}
+            assert set(by_val.keys()) == {"llm_gemma", "param_translate"}
+            assert by_val["llm_gemma"]["model_name"] == "gemma-4-31b"
+            assert by_val["param_translate"]["model_name"] == "param-translate"
+
+    @patch("httpx.Client")
+    def test_translate_llm_gemma_404_falls_back_to_gemma_4_31b(self, mock_client_class):
+        """When gateway returns 404 model pool not found for gemma-4, retry with gemma-4-31b."""
+        mock_client = Mock()
+        mock_client_class.return_value.__enter__.return_value = mock_client
+
+        resp_404 = Mock(status_code=404)
+        resp_404.text = '{"error":{"code":404,"message":"model pool not found"}}'
+        resp_404.json.return_value = {"error": {"code": 404, "message": "model pool not found"}}
+
+        resp_ok = Mock(status_code=200)
+        resp_ok.json.return_value = {
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "Translated"}}]
+        }
+        mock_client.post.side_effect = [resp_404, resp_ok]
+
+        from flask import Flask
+        app = Flask("test_app")
+        app.config["TRANSLATION_SERVICE_URL"] = "http://host.docker.internal:18080/v1"
+        app.config["LLM_GEMMA_TRANSLATION_API_URL"] = "http://host.docker.internal:18080/v1/chat/completions"
+
+        with app.app_context():
+            engine = LlmGemmaTranslateEngine()
+            response = engine.translate("Hello", "en", "hi")
+            assert response.translated_text == "Translated"
+            assert mock_client.post.call_count == 2
+            assert mock_client.post.call_args_list[0][1]["json"]["model"] == "gemma-4"
+            assert mock_client.post.call_args_list[1][1]["json"]["model"] == "gemma-4-31b"
+

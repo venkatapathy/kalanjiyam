@@ -234,7 +234,7 @@ def _track_tier(version_key: str, moderator_ids: set[int]) -> int:
         return TIER_P2
     if version_key in ("main", "role:p1", "original", LEGACY_TRACK):
         return TIER_P1
-    if version_key.startswith("ocr:"):
+    if version_key.startswith("ocr:") or version_key == "pdf:extracted":
         return TIER_OCR
     return TIER_UNKNOWN
 

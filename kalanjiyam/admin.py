@@ -3,6 +3,7 @@
 import logging
 
 from flask import (
+    Response,
     abort,
     after_this_request,
     render_template,
@@ -58,6 +59,41 @@ from kalanjiyam.utils.storage import get_storage, page_image_key, pdf_key
 
 
 
+
+
+def _build_org_user_stats(org_id: int) -> list[Dict[str, Any]]:
+    """Build per-member activity and credit statistics for an organization."""
+    from sqlalchemy import func
+
+    session = q.get_session()
+    users = q.users_in_group(org_id)
+    user_ids = [u.id for u in users]
+    if not user_ids:
+        return []
+
+    proj_counts = dict(
+        session.query(db.Project.creator_id, func.count(db.Project.id))
+        .filter(db.Project.creator_id.in_(user_ids))
+        .group_by(db.Project.creator_id)
+        .all()
+    )
+    rev_counts = dict(
+        session.query(db.Revision.author_id, func.count(db.Revision.id))
+        .filter(db.Revision.author_id.in_(user_ids))
+        .group_by(db.Revision.author_id)
+        .all()
+    )
+
+    return [
+        {
+            "user": user,
+            "projects_count": proj_counts.get(user.id, 0),
+            "revisions_count": rev_counts.get(user.id, 0),
+            "ocr_count": user.ocr_credits_used or 0,
+            "translation_count": user.translation_credits_used or 0,
+        }
+        for user in users
+    ]
 
 
 def _promote_org_admin(session, org: db.Group, admin_user_id: int | None) -> None:
@@ -1479,24 +1515,8 @@ class PlatformView(AdminBaseView):
         org = q.group(org_id)
         if not org:
             abort(404)
-            
-        session = q.get_session()
-        users = q.users_in_group(org.id)
-        
-        user_stats = []
-        for user in users:
-            projects_count = session.query(db.Project).filter_by(creator_id=user.id).count()
-            revisions_count = session.query(db.Revision).filter_by(author_id=user.id).count()
-            ocr_count = session.query(db.UsageLog).filter_by(user_id=user.id, action="run_ocr").count()
-            translation_count = user.translation_credits_used or 0
-            user_stats.append({
-                "user": user,
-                "projects_count": projects_count,
-                "revisions_count": revisions_count,
-                "ocr_count": ocr_count,
-                "translation_count": translation_count,
-            })
-            
+
+        user_stats = _build_org_user_stats(org.id)
         return render_template(
             "admin/org_user_analytics.html",
             org=org,
@@ -3572,8 +3592,15 @@ class OrgAdminView(AdminBaseView):
             db.SiteRole.P2.value,
             db.SiteRole.MODERATOR.value,
         }
+        bulk_allowed_roles = [
+            db.SiteRole.P1.value,
+            db.SiteRole.P2.value,
+            db.SiteRole.MODERATOR.value,
+            db.SiteRole.ORG_ADMIN.value,
+        ]
 
         created_invite_url = None
+        last_bulk_created = None
 
         if request.method == "POST":
             action = request.form.get("action")
@@ -3610,6 +3637,47 @@ class OrgAdminView(AdminBaseView):
                     else:
                         flash("Invite link not found or already revoked.", "error")
                 return redirect(url_for("org_admin_view.invite_links"))
+            elif action in ("bulk_csv_create", "bulk_csv_upload"):
+                default_role = (request.form.get("default_role") or db.SiteRole.P1.value).strip().lower()
+                csv_file = request.files.get("csv_file")
+                csv_text = (request.form.get("csv_text") or "").strip()
+
+                csv_content = ""
+                if csv_file and csv_file.filename:
+                    try:
+                        csv_content = csv_file.read().decode("utf-8-sig", errors="replace")
+                    except Exception as exc:
+                        flash(f"Failed to read CSV file: {exc}", "error")
+                elif csv_text:
+                    csv_content = csv_text
+
+                if not csv_content.strip():
+                    flash("Please provide a CSV file or paste CSV text to create accounts.", "error")
+                else:
+                    try:
+                        result = q.bulk_create_users_from_csv(
+                            org_id=org.id,
+                            csv_content=csv_content,
+                            default_role=default_role,
+                            default_password="User@1234",
+                        )
+                        created_count = len(result["created"])
+                        skipped_count = len(result["skipped"])
+
+                        if created_count > 0:
+                            created_summary = f"Successfully created {created_count} user account(s) with default password User@1234."
+                            if skipped_count > 0:
+                                created_summary += f" ({skipped_count} existing account(s) skipped)."
+                            flash(created_summary, "success")
+                            last_bulk_created = result["created"]
+
+                        if skipped_count > 0 and created_count == 0:
+                            flash(f"{skipped_count} user(s) were skipped because they are already registered.", "warning")
+
+                        for err in result["errors"]:
+                            flash(err, "error")
+                    except Exception as exc:
+                        flash(f"Failed to process CSV: {exc}", "error")
 
         tokens = q.get_invite_tokens_for_org(org.id)
         return render_template(
@@ -3617,8 +3685,26 @@ class OrgAdminView(AdminBaseView):
             org=org,
             tokens=tokens,
             allowed_roles=sorted(allowed_roles),
+            bulk_allowed_roles=bulk_allowed_roles,
             created_invite_url=created_invite_url,
+            last_bulk_created=last_bulk_created,
             csrf_token=generate_csrf(),
+        )
+
+    @expose("/invite-links/sample-csv")
+    def invite_links_sample_csv(self):
+        org_id = require_org_admin()
+        sample_csv = (
+            "email,role,username\n"
+            "proofer1@example.com,p1,proofer_one\n"
+            "proofer2@example.com,p2,proofer_two\n"
+            "moderator1@example.com,moderator,mod_user\n"
+            "orgadmin1@example.com,org_admin,org_admin_one\n"
+        )
+        return Response(
+            sample_csv,
+            mimetype="text/csv",
+            headers={"Content-Disposition": "attachment; filename=users_sample.csv"},
         )
 
     @expose("/access_control")
@@ -3871,24 +3957,8 @@ class OrgAdminView(AdminBaseView):
         org = q.group(org_id)
         if org is None:
             abort(404)
-            
-        session = q.get_session()
-        users = q.users_in_group(org.id)
-        
-        user_stats = []
-        for user in users:
-            projects_count = session.query(db.Project).filter_by(creator_id=user.id).count()
-            revisions_count = session.query(db.Revision).filter_by(author_id=user.id).count()
-            ocr_count = session.query(db.UsageLog).filter_by(user_id=user.id, action="run_ocr").count()
-            translation_count = user.translation_credits_used or 0
-            user_stats.append({
-                "user": user,
-                "projects_count": projects_count,
-                "revisions_count": revisions_count,
-                "ocr_count": ocr_count,
-                "translation_count": translation_count,
-            })
-            
+
+        user_stats = _build_org_user_stats(org.id)
         return render_template(
             "admin/org_user_analytics.html",
             org=org,

@@ -451,6 +451,7 @@ export default () => ({
     if (found) return found.display_name;
 
     if (versionKey === 'main') return 'Main Branch';
+    if (versionKey === 'pdf:extracted') return 'PDF Text Extraction';
     if (versionKey === 'role:p1') return 'Legacy Consolidated P1';
     if (versionKey === 'role:p2') return 'Legacy Consolidated P2';
     if (versionKey.startsWith('ocr:enhanced:')) {
@@ -492,6 +493,7 @@ export default () => ({
         'sharpen': 'Sharpen',
         'text_enhancement': 'Text Enhancement',
         'hybrid_binarization': 'Hybrid Binarization',
+        'bleed_through': 'Show-through Removal',
         'hybrid': 'Hybrid Binarization',
       };
       const num = engineMap[engine] || engine;
@@ -558,6 +560,8 @@ export default () => ({
         'gemma-4': '3',
         'gemma_4': '3',
         'gemma': '3',
+        'param_translate': '4',
+        'param-translate': '4',
         'param_lc_translate_ep4': '4',
         'param-lc-translate-ep4': '4',
         'param_lc': '4',
@@ -1712,7 +1716,7 @@ export default () => ({
       '1': 'indictrans3',
       '2': 'indic_translate',
       '3': 'llm_gemma',
-      '4': 'param_lc_translate_ep4',
+      '4': 'param_translate',
       // Legacy backwards-compatible numeric mappings
       '5': 'indictrans3',
       '8': 'llm_gemma',
@@ -1736,6 +1740,8 @@ export default () => ({
       'gemma': '3',
       'gemma-4': '3',
       'gemma4': '3',
+      'param_translate': '4',
+      'param-translate': '4',
       'param_lc_translate_ep4': '4',
       'param-lc-translate-ep4': '4',
       'param_lc': '4',
@@ -2095,12 +2101,20 @@ export default () => ({
     }
   },
 
+  get hasTranslatableContent() {
+    if (!this.pageDocument) return false;
+    const plain = documentToPlainText(this.pageDocument);
+    if (plain && plain.trim().length > 0) return true;
+    const blocks = this.pageDocument.blocks || [];
+    return blocks.some((b) => (b.text || b.content || b.html || '').trim().length > 0);
+  },
+
   // Translation controls
   async runTranslation(engine = '1', sourceLang = 'sa', targetLang = 'en', glossaries = []) {
     console.log('=== TRANSLATION DEBUG START ===');
     
-    if (!this.pageDocument) {
-      this.showNotification('No document content found to translate.', 'error');
+    if (!this.hasTranslatableContent) {
+      this.showNotification('No text to translate yet. Please run OCR first to extract text from this page.', 'error');
       return;
     }
 
@@ -2231,6 +2245,8 @@ export default () => ({
   },
 
   getGlossaryDisplayName(name) {
+    const entry = (this.allGlossaries || []).find(g => g.name === name && g.display_name);
+    if (entry) return entry.display_name;
     const lookup = {
       'agri': 'Agriculture',
       'mech': 'Mechanical',
@@ -2347,7 +2363,7 @@ export default () => ({
         Translation (${sourceLang.toUpperCase()} → ${targetLang.toUpperCase()})
         <span class="text-sm font-normal text-peacock-secondary">via ${this.getTranslationDisplayName(engine)}</span>
       </h4>
-      <div class="text-sm leading-relaxed whitespace-pre-wrap">${translation}</div>
+      <div class="text-sm leading-relaxed whitespace-pre-wrap">${escapeHtml(translation)}</div>
     `;
     
     console.log('Setting translation HTML:', translationHTML);

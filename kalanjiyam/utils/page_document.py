@@ -306,10 +306,35 @@ def _new_block_id() -> str:
     return f"b{uuid.uuid4().hex[:8]}"
 
 
+# Known HTML/Kalanjiyam tags so literal angle-bracket text like "<Name of External Examiner>"
+# is not mistaken for markup during translation or plain-text extraction.
+HTML_TAG_PATTERN = (
+    r"<!--[\s\S]*?-->|"
+    r"</?(?:a|abbr|b|blockquote|body|br|caption|center|code|col|colgroup|dd|del|div|dl|dnt|dt|"
+    r"em|figcaption|figure|font|h[1-6]|head|hr|html|i|img|ins|kbd|li|mark|math|math-field|"
+    r"ol|p|pre|q|s|samp|small|span|strike|strong|sub|sup|table|tbody|td|tfoot|th|thead|tr|tt|u|ul)"
+    r"(?:\s*/?>|\s+[^>]*=[^>]*>)"
+)
+HTML_TAG_RE = re.compile(HTML_TAG_PATTERN, re.IGNORECASE)
+HTML_TAG_SPLIT_RE = re.compile(f"({HTML_TAG_PATTERN})", re.IGNORECASE)
+
+
+def escape_non_html_angles(text: str) -> str:
+    """Escape < and > outside real HTML tags so literal placeholders render visibly in HTML."""
+    if not text or ("<" not in text and ">" not in text):
+        return text
+    parts = HTML_TAG_SPLIT_RE.split(text)
+    for i in range(0, len(parts), 2):
+        parts[i] = parts[i].replace("<", "&lt;").replace(">", "&gt;")
+    return "".join(parts)
+
+
 def _strip_html_tags(text: str) -> str:
     if not text:
         return ""
-    return re.sub(r"<[^>]*>", "", text)
+    cleaned = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    cleaned = HTML_TAG_RE.sub("", cleaned)
+    return html.unescape(cleaned)
 
 
 def _clamp_confidence(value: Any) -> float | None:
@@ -630,7 +655,7 @@ def _block_replica_inner_html(block: Block, content_format: str = "plain") -> st
             return content
         return _plain_text_to_html_table(content)
     if content_format == "blocks":
-        return block.content.replace("\n", "<br>")
+        return escape_non_html_angles(block.content).replace("\n", "<br>")
     return html.escape(block.content).replace("\n", "<br>")
 
 
@@ -677,12 +702,13 @@ _BLOCK_TYPE_TO_HTML_TAG: dict[str, str] = {
 def _blocks_to_flow_html(blocks: list[Block], content_format: str = "plain") -> str:
     parts = []
     for block in sorted(blocks, key=lambda b: b.reading_order):
-        if block.type in DECORATIVE_BLOCK_TYPES:
+        is_image_figure = block.type == "figure" and "<img" in block.content.lower()
+        if block.type in DECORATIVE_BLOCK_TYPES and not is_image_figure:
             continue
         if not block.content.strip() and block.type != "table":
             continue
         if content_format == "html":
-            parts.append(block.content)
+            parts.append(escape_non_html_angles(block.content))
             continue
         if block.type == "table" or "<table" in block.content.lower():
             inner = _block_replica_inner_html(block)
@@ -692,7 +718,7 @@ def _blocks_to_flow_html(blocks: list[Block], content_format: str = "plain") -> 
             )
             continue
         if content_format in ("blocks", "html") or "<img" in block.content.lower():
-            text = block.content.replace("\n", "<br>")
+            text = escape_non_html_angles(block.content).replace("\n", "<br>")
         else:
             text = html.escape(block.content).replace("\n", "<br>")
         tag = _BLOCK_TYPE_TO_HTML_TAG.get(block.type, "p")
@@ -700,19 +726,126 @@ def _blocks_to_flow_html(blocks: list[Block], content_format: str = "plain") -> 
     return "\n".join(parts)
 
 
+def resolve_vertical_overlaps(
+    rects: list[tuple[float, float, float, float]],
+    *,
+    min_gap: float = 2.0,
+    overlap_eps: float = 0.5,
+    max_bottom: float | None = None,
+    h_overlap_ratio: float = 0.05,
+) -> list[tuple[float, float, float, float]]:
+    """Push down vertically overlapping boxes that share horizontal span.
+
+    Resolves collisions in top-to-bottom order so side-by-side columns stay intact,
+    while returning resolved boxes in the original input order. If ``max_bottom``
+    is provided and resolved boxes extend below it, vertical coordinates are
+    uniformly scaled into ``[min_top, max_bottom]`` so nothing clips off-page or
+    re-introduces overlaps.
+    """
+    if not rects:
+        return []
+
+    n = len(rects)
+    resolved: list[tuple[float, float, float, float]] = list(rects)
+    order = sorted(range(n), key=lambda i: (rects[i][1], rects[i][0], i))
+    placed: list[tuple[float, float, float, float]] = []
+
+    for idx in order:
+        x1, y1, x2, y2 = rects[idx]
+        if x2 < x1:
+            x1, x2 = x2, x1
+        if y2 < y1:
+            y1, y2 = y2, y1
+        h = y2 - y1
+        w = x2 - x1
+
+        if w > 0 and h > 0:
+            changed = True
+            while changed:
+                changed = False
+                for px1, py1, px2, py2 in placed:
+                    pw = px2 - px1
+                    if pw <= 0:
+                        continue
+                    min_w = min(w, pw)
+                    h_overlap = min(x2, px2) - max(x1, px1)
+                    h_thresh = min(min_w * 0.5, max(2.0, min_w * h_overlap_ratio))
+                    if h_overlap <= h_thresh:
+                        continue
+                    if y1 < py2 - overlap_eps and y2 > py1 + overlap_eps:
+                        y1 = py2 + min_gap
+                        y2 = y1 + h
+                        changed = True
+
+        box = (x1, y1, x2, y2)
+        resolved[idx] = box
+        if w > 0 and h > 0:
+            placed.append(box)
+
+    if max_bottom is not None and placed:
+        min_top = min(r[1] for r in placed)
+        cur_bottom = max(r[3] for r in placed)
+        if cur_bottom > max_bottom and cur_bottom > min_top and max_bottom > min_top:
+            scale = (max_bottom - min_top) / (cur_bottom - min_top)
+            resolved = [
+                (
+                    rx1,
+                    min_top + (ry1 - min_top) * scale,
+                    rx2,
+                    min_top + (ry2 - min_top) * scale,
+                )
+                for (rx1, ry1, rx2, ry2) in resolved
+            ]
+
+    return resolved
+
+
 def _blocks_to_replica_html(
     blocks: list[Block], page_width: int, page_height: int, content_format: str = "plain"
 ) -> str:
-    inner = []
-    for block in sorted(blocks, key=lambda b: b.reading_order):
+    ordered = sorted(blocks, key=lambda b: b.reading_order)
+    if not ordered:
+        return (
+            f'<div class="ocr-replica-page" '
+            f'style="position: relative; aspect-ratio:{page_width}/{page_height};"></div>'
+        )
+
+    valid_max_y = max(
+        (
+            float(b.bbox[3])
+            for b in ordered
+            if len(b.bbox) == 4 and b.bbox[2] > b.bbox[0] and b.bbox[3] > b.bbox[1]
+        ),
+        default=0.0,
+    )
+    fallback_h = max(1.0, page_height * 0.05)
+    fallback_gap = max(1.0, page_height * 0.01)
+    cursor_y = valid_max_y + fallback_gap if valid_max_y > 0 else 0.0
+
+    raw_rects: list[tuple[float, float, float, float]] = []
+    for block in ordered:
         x1, y1, x2, y2 = block.bbox
         if x2 <= x1 or y2 <= y1:
-            left, top, width, height = 0, 0, 100, 5
+            raw_rects.append((0.0, cursor_y, float(page_width), cursor_y + fallback_h))
+            cursor_y += fallback_h + fallback_gap
         else:
-            left = 100 * x1 / page_width
-            top = 100 * y1 / page_height
-            width = 100 * (x2 - x1) / page_width
-            height = 100 * (y2 - y1) / page_height
+            raw_rects.append((float(x1), float(y1), float(x2), float(y2)))
+
+    resolved_rects = resolve_vertical_overlaps(
+        raw_rects,
+        min_gap=max(1.0, page_height * 0.002),
+    )
+    effective_height = max(
+        float(page_height),
+        max((r[3] for r in resolved_rects), default=float(page_height)),
+    )
+
+    inner = []
+    for block, (rx1, ry1, rx2, ry2) in zip(ordered, resolved_rects):
+        left = 100 * rx1 / page_width
+        top = 100 * ry1 / effective_height
+        width = 100 * (rx2 - rx1) / page_width
+        height = 100 * (ry2 - ry1) / effective_height
         inner_html = _block_replica_inner_html(block, content_format=content_format)
         inner.append(
             f'<div class="ocr-replica-block ocr-replica-block--{block.type}" '
@@ -723,7 +856,7 @@ def _blocks_to_replica_html(
         )
     return (
         f'<div class="ocr-replica-page" '
-        f'style="position: relative; aspect-ratio:{page_width}/{page_height};">'
+        f'style="position: relative; aspect-ratio:{page_width}/{effective_height:.0f};">'
         f'{"".join(inner)}</div>'
     )
 

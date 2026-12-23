@@ -1,7 +1,13 @@
 /* Bbox-scaled replica canvas for page layout editing. */
 
 import { scaleBoxesToImage } from './osd-overlay.js';
-import { blockReplicaInnerHtml, normalizeUnicodeText, autoWrapMath } from './page-document.js';
+import {
+  blockReplicaInnerHtml,
+  normalizeUnicodeText,
+  autoWrapMath,
+  escapeNonHtmlAngles,
+  resolveVerticalOverlaps,
+} from './page-document.js';
 import renderMathInElement from 'katex/dist/contrib/auto-render.js';
 
 /* Inject styles for selection, move/resize, and toolbar custom tokens */
@@ -42,6 +48,23 @@ if (!document.getElementById('ocr-replica-styles')) {
     }
     .ocr-replica-block p {
       margin: 0 !important;
+    }
+    .ocr-replica-block--heading {
+      font-size: clamp(13px, 1.75cqw, 32px) !important;
+      font-weight: 700 !important;
+      line-height: 1.25 !important;
+    }
+    .ocr-replica-block--subheading {
+      font-size: clamp(11px, 1.45cqw, 26px) !important;
+      font-weight: 600 !important;
+      line-height: 1.3 !important;
+    }
+    .ocr-replica-block--footnote,
+    .ocr-replica-block--caption,
+    .ocr-replica-block--running-header,
+    .ocr-replica-block--page-number {
+      font-size: clamp(9px, 1.0cqw, 18px) !important;
+      color: #475569;
     }
     .ocr-replica-block table td[contenteditable="true"]:focus,
     .ocr-replica-block table th[contenteditable="true"]:focus {
@@ -373,7 +396,7 @@ export class ReplicaView {
       }
     } catch (err) {
       console.error(err);
-      alert('Failed to upload image: ' + err.message);
+      window.showToast('Failed to upload image: ' + err.message);
     }
   }
 
@@ -472,15 +495,19 @@ export class ReplicaView {
     }
   }
 
-  adjustBlockHeightToContent(blockId) {
+  adjustBlockHeightToContent(blockId, options = {}) {
+    const { markEdited = true, reflow = true } = options;
     const el = this.container.querySelector(`[data-block-id="${blockId}"]`);
-    if (!el) return;
+    if (!el) return false;
 
     const page = this.container.querySelector('.ocr-replica-page');
-    if (!page) return;
+    if (!page) return false;
 
     const pageH = page.clientHeight;
+    if (!pageH || pageH <= 0) return false;
+
     const doc = this.document;
+    const pw = doc.page_width || 1000;
     const ph = doc.page_height || 1400;
 
     const handle = el.querySelector('.ocr-replica-resize-handle');
@@ -495,20 +522,106 @@ export class ReplicaView {
     if (contentHeightPx > currentHeightPx + 1) {
       const topPct = parseFloat(el.style.top) || 0;
       const newHeightPct = (contentHeightPx / pageH) * 100;
-      
+
       el.style.height = `${newHeightPct.toFixed(2)}%`;
 
-      const rx1 = (parseFloat(el.style.left) / 100) * (doc.page_width || 1000);
+      const rx1 = (parseFloat(el.style.left) / 100) * pw;
       const ry1 = (topPct / 100) * ph;
-      const rx2 = rx1 + (parseFloat(el.style.width) / 100) * (doc.page_width || 1000);
+      const rx2 = rx1 + (parseFloat(el.style.width) / 100) * pw;
       const ry2 = ry1 + (newHeightPct / 100) * ph;
 
       const originalBlock = this.document.blocks.find(b => b.id === blockId);
       if (originalBlock) {
         originalBlock.bbox = [Math.round(rx1), Math.round(ry1), Math.round(rx2), Math.round(ry2)];
-        originalBlock.manually_edited = true;
+        if (markEdited) {
+          originalBlock.manually_edited = true;
+        }
       }
+
+      if (reflow) {
+        this.resolveBlockOverlaps();
+      }
+      return true;
     }
+    return false;
+  }
+
+  resolveBlockOverlaps() {
+    const page = this.container.querySelector('.ocr-replica-page');
+    if (!page) return false;
+
+    const doc = this.document;
+    const pw = doc.page_width || 1000;
+    const ph = doc.page_height || 1400;
+    const blocks = doc.blocks || [];
+
+    const positioned = [];
+    blocks.forEach((block) => {
+      const el = this.container.querySelector(`[data-block-id="${block.id}"]`);
+      if (!el || el.style.position === 'relative') return;
+      const leftPct = parseFloat(el.style.left);
+      const topPct = parseFloat(el.style.top);
+      const widthPct = parseFloat(el.style.width);
+      const heightPct = parseFloat(el.style.height);
+      if (
+        Number.isNaN(leftPct) ||
+        Number.isNaN(topPct) ||
+        Number.isNaN(widthPct) ||
+        Number.isNaN(heightPct) ||
+        widthPct <= 0 ||
+        heightPct <= 0
+      ) {
+        return;
+      }
+      positioned.push({
+        block,
+        el,
+        rect: [
+          (leftPct / 100) * pw,
+          (topPct / 100) * ph,
+          ((leftPct + widthPct) / 100) * pw,
+          ((topPct + heightPct) / 100) * ph,
+        ],
+      });
+    });
+
+    if (positioned.length < 2) return false;
+
+    const resolved = resolveVerticalOverlaps(
+      positioned.map((item) => item.rect),
+      { minGap: Math.max(2, Math.round(ph * 0.002)) },
+    );
+
+    let changed = false;
+    let maxBottomPct = 100;
+    positioned.forEach((item, idx) => {
+      const [rx1, ry1, rx2, ry2] = resolved[idx];
+      const [, origY1, , origY2] = item.rect;
+      const topPct = (ry1 / ph) * 100;
+      const heightPct = ((ry2 - ry1) / ph) * 100;
+      maxBottomPct = Math.max(maxBottomPct, topPct + heightPct);
+
+      if (Math.abs(ry1 - origY1) > 0.5 || Math.abs(ry2 - origY2) > 0.5) {
+        item.el.style.top = `${topPct.toFixed(2)}%`;
+        item.el.style.height = `${heightPct.toFixed(2)}%`;
+        item.block.bbox = [
+          Math.round(rx1),
+          Math.round(ry1),
+          Math.round(rx2),
+          Math.round(ry2),
+        ];
+        changed = true;
+      }
+    });
+
+    if (maxBottomPct > 100 && page.clientHeight > 0) {
+      const extraPx = Math.ceil(((maxBottomPct - 100) / 100) * page.clientHeight);
+      page.style.marginBottom = `${extraPx}px`;
+    } else {
+      page.style.marginBottom = '';
+    }
+
+    return changed;
   }
 
   _render() {
@@ -528,6 +641,24 @@ export class ReplicaView {
       if (!scaled) return block;
       return { ...block, bbox: [scaled.x1, scaled.y1, scaled.x2, scaled.y2] };
     });
+
+    const positionedIndices = [];
+    const positionedRects = [];
+    blocks.forEach((block, idx) => {
+      const [x1, y1, x2, y2] = block.bbox || [0, 0, 0, 0];
+      if (x2 > x1 && y2 > y1) {
+        positionedIndices.push(idx);
+        positionedRects.push([x1, y1, x2, y2]);
+      }
+    });
+    if (positionedRects.length > 1) {
+      const resolvedInitial = resolveVerticalOverlaps(positionedRects, {
+        minGap: Math.max(2, Math.round(ph * 0.002)),
+      });
+      positionedIndices.forEach((blockIdx, posIdx) => {
+        blocks[blockIdx] = { ...blocks[blockIdx], bbox: resolvedInitial[posIdx] };
+      });
+    }
 
     this.container.innerHTML = '';
 
@@ -930,14 +1061,16 @@ export class ReplicaView {
         
         // Render block content as HTML always to preserve bold/italic/headings formattings from user or OCR engine
         // Render raw LaTeX in edit/focused mode to prevent KaTeX HTML corruption, and compiled KaTeX in view mode.
-        el.innerHTML = (isSelected || isImageBlock) ? (block.content || '') : autoWrapMath(block.content || '');
+        el.innerHTML = escapeNonHtmlAngles(
+          (isSelected || isImageBlock) ? (block.content || '') : autoWrapMath(block.content || ''),
+        );
         el.addEventListener('input', () => {
           const originalBlock = this.document.blocks.find(b => b.id === block.id);
           if (originalBlock) {
             originalBlock.content = el.innerHTML;
             originalBlock.manually_edited = true;
           }
-          this.adjustBlockHeightToContent(block.id);
+          this.adjustBlockHeightToContent(block.id, { markEdited: true, reflow: true });
           this.triggerChange();
         });
       }
@@ -1071,13 +1204,15 @@ export class ReplicaView {
       console.warn('KaTeX render failed:', e);
     }
 
-    // Automatically expand heights for text boxes on initial load if text exceeds default OCR dimensions
+    // Automatically expand heights for text boxes on initial load if text exceeds default OCR dimensions,
+    // then push down any blocks below so expanded boxes never overlap neighbors.
     requestAnimationFrame(() => {
       blocks.forEach((block) => {
         if (block.type !== 'figure' && block.type !== 'table' && !/img/i.test(block.content)) {
-          this.adjustBlockHeightToContent(block.id);
+          this.adjustBlockHeightToContent(block.id, { markEdited: false, reflow: false });
         }
       });
+      this.resolveBlockOverlaps();
     });
   }
 }

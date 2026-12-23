@@ -626,7 +626,7 @@ function copyTraceId() {
   const traceId = document.getElementById('modal-trace-id').innerText;
   if (traceId && traceId !== '— (No active OTel span)') {
     navigator.clipboard.writeText(traceId);
-    alert('Trace ID copied to clipboard: ' + traceId);
+    showToast('Trace ID copied to clipboard: ' + traceId, 'success');
   }
 }
 

@@ -58,6 +58,10 @@ Preprocessing profiles are defined in ``kalanjiyam.utils.image_preprocessing``:
 | ``hybrid_binarization``  | ``historical_hybrid``,| Multi-stage adaptive binarization for severely degraded historical      |
 |                          | ``binarize``          | manuscripts, bleed-through, and water-damaged folios.                    |
 +--------------------------+-----------------------+--------------------------------------------------------------------------+
+| ``bleed_through``        | ``show_through``      | Whitens print showing through thin paper, keeping grayscale strokes.     |
+|                          |                       | Combine with 2x upscaling for low-resolution scans. Also removes         |
+|                          |                       | genuinely faint pictures.                                                |
++--------------------------+-----------------------+--------------------------------------------------------------------------+
 
 Closely Written Manuscript Line Segmentation
 --------------------------------------------

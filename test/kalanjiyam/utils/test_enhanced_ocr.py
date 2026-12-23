@@ -543,8 +543,7 @@ def test_enhanced_ocr_api_endpoint(flask_app, mock_ocr_response, tmp_path):
                     "kalanjiyam.utils.ocr_runner.run_ocr_remote",
                     return_value=mock_ocr_response,
                 ),
-                patch("kalanjiyam.utils.quotas.ensure_ocr_quota_for_project"),
-                patch("kalanjiyam.utils.quotas.consume_ocr_credit_for_project"),
+                patch("kalanjiyam.views.proofing.page.reserved_ocr_credit"),
                 patch(
                     "kalanjiyam.views.proofing.page.q.user_can_view_proofing_project",
                     return_value=True,
@@ -635,8 +634,7 @@ def test_enhanced_ocr_background_task(flask_app, mock_ocr_response, tmp_path):
                 "kalanjiyam.utils.ocr_runner.run_ocr_remote",
                 return_value=mock_ocr_response,
             ),
-            patch("kalanjiyam.utils.quotas.ensure_ocr_quota_for_project"),
-            patch("kalanjiyam.utils.quotas.consume_ocr_credit_for_project"),
+            patch("kalanjiyam.views.proofing.page.reserved_ocr_credit"),
         ):
             result = _run_enhanced_ocr_for_page_inner(
                 app_env="testing",
@@ -857,7 +855,7 @@ def test_batch_enhanced_ocr_get_and_post(flask_app, tmp_path):
     with flask_app.app_context():
         session = q.get_session()
         board = session.query(db.Board).first() or db.Board(
-            name="Test Board Batch Enhanced"
+            title="Test Board Batch Enhanced"
         )
         session.add(board)
         session.flush()
@@ -890,6 +888,10 @@ def test_batch_enhanced_ocr_get_and_post(flask_app, tmp_path):
                 patch("kalanjiyam.views.proofing.decorators.current_user") as dec_user,
                 patch("kalanjiyam.views.proofing.project.current_user") as mock_user,
                 patch("kalanjiyam.views.proofing.project.redis_client") as mock_redis,
+                patch(
+                    "kalanjiyam.utils.ocr_client.get_available_engines",
+                    return_value={"status": "ok", "engines": ["dots-ocr", "gemma-ocr"]},
+                ),
                 patch(
                     "kalanjiyam.views.proofing.project.ocr_tasks.run_enhanced_ocr_for_project"
                 ) as mock_run_proj,
@@ -1222,8 +1224,7 @@ def test_line_segmentation_api_and_batch_task(flask_app, mock_ocr_response, tmp_
                 "kalanjiyam.utils.ocr_runner.run_ocr_remote",
                 return_value=mock_ocr_response,
             ) as mock_remote,
-            patch("kalanjiyam.utils.quotas.ensure_ocr_quota_for_project"),
-            patch("kalanjiyam.utils.quotas.consume_ocr_credit_for_project"),
+            patch("kalanjiyam.views.proofing.page.reserved_ocr_credit"),
         ):
             # Run background task with line_segmentation=True
             result = _run_enhanced_ocr_for_page_inner(
@@ -1263,8 +1264,7 @@ def test_line_segmentation_api_and_batch_task(flask_app, mock_ocr_response, tmp_
                     "kalanjiyam.utils.ocr_runner.run_ocr_remote",
                     return_value=mock_ocr_response,
                 ) as mock_api_remote,
-                patch("kalanjiyam.utils.quotas.ensure_ocr_quota_for_project"),
-                patch("kalanjiyam.utils.quotas.consume_ocr_credit_for_project"),
+                patch("kalanjiyam.views.proofing.page.reserved_ocr_credit"),
                 patch(
                     "kalanjiyam.views.proofing.page.q.user_can_view_proofing_project",
                     return_value=True,
@@ -1570,8 +1570,7 @@ def test_enhanced_ocr_api_with_upscale(flask_app, mock_ocr_response, tmp_path):
             with (
                 patch("kalanjiyam.views.proofing.page.get_page_image_filepath", return_value=dummy_img),
                 patch("kalanjiyam.utils.ocr_runner.run_ocr_remote", return_value=mock_ocr_response) as mock_api_remote,
-                patch("kalanjiyam.utils.quotas.ensure_ocr_quota_for_project"),
-                patch("kalanjiyam.utils.quotas.consume_ocr_credit_for_project"),
+                patch("kalanjiyam.views.proofing.page.reserved_ocr_credit"),
                 patch("kalanjiyam.views.proofing.page.q.user_can_view_proofing_project", return_value=True),
                 patch("kalanjiyam.views.proofing.decorators.current_user") as dec_user,
                 patch("kalanjiyam.views.proofing.page.current_user") as mock_user,
@@ -2040,3 +2039,34 @@ def test_bottom_boundary_at_image_edge_does_not_error():
 
 
 
+
+
+# ---------------------------------------------------------------------------
+# Show-through removal
+# ---------------------------------------------------------------------------
+def _thin_paper_page(ink):
+    """A page with ink strokes on top of a faint picture from the reverse side."""
+    from PIL import ImageDraw, ImageFilter
+
+    page = Image.new("RGB", (600, 800), (250, 250, 250))
+    draw = ImageDraw.Draw(page)
+    draw.ellipse((100, 100, 500, 500), fill=(215, 215, 215))
+    if ink is not None:
+        for y in range(150, 460, 40):
+            draw.line((150, y, 450, y), fill=(ink,) * 3, width=4)
+    return page.filter(ImageFilter.GaussianBlur(0.8))
+
+
+def test_bleed_through_removes_reverse_print_and_keeps_soft_strokes():
+    out = preprocess_image(_thin_paper_page(75), "bleed_through").convert("L")
+    # Reverse-side picture and its outline are gone, between and around lines.
+    assert out.getpixel((300, 170)) == 255
+    assert out.crop((90, 90, 510, 140)).getextrema() == (255, 255)
+    # Every stroke survives, with intermediate grays (i.e. not binarized).
+    assert all(out.getpixel((300, y)) < 110 for y in range(150, 460, 40))
+    assert len(set(out.crop((290, 140, 310, 160)).getdata())) > 2
+
+
+def test_bleed_through_leaves_page_without_dark_ink_untouched():
+    page = _thin_paper_page(None)
+    assert preprocess_image(page, "bleed_through").tobytes() == page.tobytes()

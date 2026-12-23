@@ -296,6 +296,10 @@
     <p class="book-editor-hint px-4 py-2 text-sm text-slate-500 border-b border-slate-200 bg-amber-50">
       {% trans %}This page has not been edited yet. Use <strong>OCR</strong> in the toolbar to get started.{% endtrans %}
     </p>
+    {% elif active_version_key == "pdf:extracted" %}
+    <p class="book-editor-hint px-4 py-2 text-sm text-slate-600 border-b border-slate-200 bg-sky-50">
+      {% trans %}Extracted directly from machine-readable PDF (no OCR tokens used) — review formatting in <strong>Replica</strong> or <strong>Flow</strong>, or run <strong>OCR</strong> in the toolbar if preferred.{% endtrans %}
+    </p>
     {% elif not has_edits and has_ocr_content %}
     <p class="book-editor-hint px-4 py-2 text-sm text-slate-600 border-b border-slate-200 bg-emerald-50">
       {% trans %}OCR is ready — review in <strong>Replica</strong>, then publish when satisfied.{% endtrans %}

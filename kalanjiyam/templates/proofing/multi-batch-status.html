@@ -498,7 +498,7 @@ function multiBatchStatusApp() {
           this.jobStatus.status = 'CANCELLED';
           this.stopPolling();
         } else {
-          alert(data.error || '{{ _("Could not cancel task.") }}');
+          showToast(data.error || '{{ _("Could not cancel task.") }}');
         }
       })
       .catch(err => {

@@ -6,36 +6,25 @@
 {% block extra_head %}
 {{ super() }}
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-
-  :root {
-    --primary-color: royalblue;
-    --primary-hover: #3553ce;
-  }
-
-  html {
-    scroll-behavior: smooth;
-  }
-
   body {
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-    background-color: #f8fafc;
+    font-family: var(--font-sans-ui);
+    background-color: var(--color-surface);
   }
 
   .premium-card {
-    background: white;
+    background: var(--color-surface-card);
     border-radius: 16px;
-    border: 1px solid #e2e8f0;
+    border: 1px solid var(--color-surface-border);
     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
   }
   .premium-card:hover {
-    box-shadow: 0 4px 12px rgba(65, 105, 225, 0.08);
-    border-color: #cbd5e1;
+    box-shadow: 0 4px 12px rgb(var(--color-primary-rgb) / 0.08);
+    border-color: var(--color-surface-border-hover);
   }
 
   .btn-premium {
-    background: royalblue;
+    background: var(--color-primary);
     color: white !important;
     padding: 8px 20px;
     border-radius: 9999px;
@@ -51,8 +40,8 @@
     text-decoration: none;
   }
   .btn-premium:hover {
-    background: var(--primary-hover);
-    box-shadow: 0 4px 12px rgba(65, 105, 225, 0.25);
+    background: var(--color-primary-hover);
+    box-shadow: 0 4px 12px rgb(var(--color-primary-rgb) / 0.25);
   }
 </style>
 {% endblock %}
@@ -62,18 +51,17 @@
 {% endblock %}
 
 {% block main %}
-<div class="bg-slate-50/50 min-h-screen py-6 sm:py-8">
+<div class="bg-ground min-h-screen py-6 sm:py-8">
   <article class="px-4 sm:px-6 max-w-7xl mx-auto mb-16">
 
     {{ mc.flash_messages() }}
 
     <div class="md:flex gap-6 lg:gap-8">
-      <!-- Google Admin Left Sidebar Navigation -->
+      <!-- BharatGen Admin Left Sidebar Navigation -->
       <aside class="md:w-60 lg:w-64 shrink-0 mb-6 md:mb-0">
-        <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-200 md:sticky md:top-6 space-y-4">
-          <div class="flex items-center gap-2.5 px-3 py-1.5 border-b border-slate-100">
-            <span class="w-6 h-6 rounded-lg bg-royalblue text-white flex items-center justify-center text-[10px] font-black">A</span>
-            <span class="text-xs font-bold text-slate-900 uppercase tracking-wider">{{ _('Admin Console') }}</span>
+        <div class="bg-white p-4 rounded-[20px] shadow-xs border border-line md:sticky md:top-24 space-y-4">
+          <div class="px-3 pb-2.5 border-b border-line">
+            <span class="text-xs font-bold text-charcoal uppercase tracking-wider">{{ _('Admin Console') }}</span>
           </div>
           {% block admin_sidebar %}
           {{ admin.nav('platform', current_user) }}

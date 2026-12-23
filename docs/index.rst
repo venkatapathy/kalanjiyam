@@ -11,6 +11,7 @@ Kalanjiyam locally or contribute to Kalanjiyam's technical work.
 
    quickstart
    installation
+   contributing
    project-layout
    architecture
    values-and-principles

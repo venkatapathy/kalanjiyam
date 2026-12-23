@@ -1220,11 +1220,11 @@ function proofingDashboard() {
           await this.fetchResults(this.page, false);
         } else {
           const errData = await resp.json().catch(() => ({}));
-          alert(errData.error || 'Failed to create folder.');
+          showToast(errData.error || 'Failed to create folder.');
         }
       } catch (err) {
         console.error('Failed to create folder from move dialog:', err);
-        alert('An error occurred while creating the folder.');
+        showToast('An error occurred while creating the folder.');
       } finally {
         this.isCreatingFolderInMove = false;
       }
@@ -1253,11 +1253,11 @@ function proofingDashboard() {
           this.closeMoveModal();
           await this.fetchResults(this.page, false);
         } else {
-          alert('Failed to move project. Please try again.');
+          showToast('Failed to move project. Please try again.');
         }
       } catch (err) {
         console.error('Failed to move project:', err);
-        alert('An error occurred while moving the project.');
+        showToast('An error occurred while moving the project.');
       } finally {
         this.isMovingProject = false;
       }
@@ -1309,11 +1309,11 @@ function proofingDashboard() {
           await this.fetchResults(1, false);
         } else {
           const errData = await resp.json().catch(() => ({}));
-          alert(errData.error || 'Failed to create folder.');
+          showToast(errData.error || 'Failed to create folder.');
         }
       } catch (err) {
         console.error('Failed to create folder:', err);
-        alert('An error occurred while creating the folder.');
+        showToast('An error occurred while creating the folder.');
       } finally {
         this.isCreatingFolder = false;
       }
@@ -1376,11 +1376,11 @@ function proofingDashboard() {
           await this.fetchResults(1, false);
         } else {
           const errData = await resp.json().catch(() => ({}));
-          alert(errData.error || 'Failed to rename folder.');
+          showToast(errData.error || 'Failed to rename folder.');
         }
       } catch (err) {
         console.error('Failed to rename folder:', err);
-        alert('An error occurred while renaming the folder.');
+        showToast('An error occurred while renaming the folder.');
       } finally {
         this.isRenamingFolder = false;
       }
@@ -1428,11 +1428,11 @@ function proofingDashboard() {
           await this.fetchResults(1, false);
         } else {
           const errData = await resp.json().catch(() => ({}));
-          alert(errData.error || 'Failed to delete folder.');
+          showToast(errData.error || 'Failed to delete folder.');
         }
       } catch (err) {
         console.error('Failed to delete folder:', err);
-        alert('An error occurred while deleting the folder.');
+        showToast('An error occurred while deleting the folder.');
       } finally {
         this.isDeletingFolder = false;
       }

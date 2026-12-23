@@ -1,3 +1,5 @@
+import json
+import pytest
 from unittest.mock import MagicMock, patch
 
 import kalanjiyam.queries as q
@@ -89,7 +91,7 @@ def test_activity_with_revisions(client):
 
 def test_edit__unauth(client):
     resp = client.get("/proofing/test-project/edit")
-    assert resp.status_code == 302
+    assert resp.status_code == 403
 
 
 def test_edit__auth(rama_client):
@@ -196,13 +198,16 @@ def test_download_as_xml__bad_project(client):
     assert resp.status_code == 404
 
 
-def test_stats(moderator_client, rama_client):
+def test_stats(moderator_client, rama_client, client):
     resp = moderator_client.get("/proofing/test-project/stats")
     assert resp.status_code == 200
     assert "Roman characters" in resp.text
 
     resp = rama_client.get("/proofing/test-project/stats")
-    assert resp.status_code == 302
+    assert resp.status_code == 200
+
+    resp = client.get("/proofing/test-project/stats")
+    assert resp.status_code == 200
 
 
 def test_search(rama_client):
@@ -343,7 +348,9 @@ def test_admin__has_moderator_role__bad_project(admin_client):
 
 
 def test_batch_ocr(moderator_client):
-    resp = moderator_client.get("/proofing/test-project/batch-ocr")
+    with patch("kalanjiyam.views.proofing.project.redis_client") as mock_redis:
+        mock_redis.get.return_value = None
+        resp = moderator_client.get("/proofing/test-project/batch-ocr")
     assert resp.status_code == 200
 
 
@@ -356,10 +363,15 @@ def test_batch_translate_view_engines_list(rama_client):
     from unittest.mock import patch
 
     with patch(
-        "kalanjiyam.views.proofing.project.get_available_translation_engines"
+        "kalanjiyam.utils.translation_engine.build_translation_choices"
     ) as mock_engines:
         mock_engines.return_value = [
-            {"value": "test-engine", "label": "Test Dynamic Engine"}
+            {
+                "value": "test-engine",
+                "label": "Test Dynamic Engine",
+                "is_recommended": False,
+                "is_default": True,
+            }
         ]
         resp = rama_client.get("/proofing/test-project/batch-translate")
         assert resp.status_code == 200
@@ -456,3 +468,59 @@ def test_batch_ocr_status_default_language_auto(
     resp = rama_client.get("/proofing/batch-ocr-status/task-123")
     assert resp.status_code == 200
     assert "AUTO" in resp.text
+
+
+def _mock_ocr_group(states):
+    results = []
+    for state in states:
+        res = MagicMock()
+        res.state = state
+        res.failed.return_value = state == "FAILURE"
+        results.append(res)
+    group = MagicMock()
+    group.results = results
+    group.completed_count.return_value = states.count("SUCCESS")
+    return group
+
+
+@pytest.mark.parametrize("prefix", ["batch-ocr", "batch-enhanced-ocr"])
+@pytest.mark.parametrize(
+    "states, expected",
+    [
+        (["SUCCESS", "FAILURE", "RETRY"], "1 queued"),
+        (["SUCCESS", "FAILURE", "FAILURE"], "1 of 3 pages were completed"),
+    ],
+)
+def test_batch_ocr_status_fails_only_when_all_pages_finished(
+    rama_client, prefix, states, expected
+):
+    with patch("kalanjiyam.views.proofing.project.GroupResult") as group_result, patch(
+        "kalanjiyam.views.proofing.project.redis_client"
+    ) as redis_client:
+        redis_client.get.return_value = None
+        redis_client.scan_iter.return_value = []
+        group_result.restore.return_value = _mock_ocr_group(states)
+        resp = rama_client.get(f"/proofing/{prefix}-status/task-123")
+    assert expected in resp.text
+    assert ("OCR Failed" in resp.text) == ("RETRY" not in states)
+
+
+def test_batch_ocr_status_keeps_engine_label_after_failure(rama_client):
+    """The page keeps polling after a failure, so the label must not reset."""
+    store = {
+        "ocr_task:book": json.dumps({"task_id": "task-123"}),
+        "ocr_task_info:task-123": json.dumps({"engine": "chandra", "language": "ml"}),
+    }
+    with patch("kalanjiyam.views.proofing.project.GroupResult") as group_result, patch(
+        "kalanjiyam.views.proofing.project.redis_client"
+    ) as redis_client:
+        redis_client.get.side_effect = store.get
+        redis_client.scan_iter.side_effect = lambda match: [
+            k for k in store if k.startswith(match[:-1])
+        ]
+        redis_client.delete.side_effect = lambda k: store.pop(k)
+        group_result.restore.return_value = _mock_ocr_group(["FAILURE"])
+        for _ in range(2):
+            resp = rama_client.get("/proofing/batch-ocr-status/task-123")
+            assert "OCR 3 with ml language" in resp.text
+    assert "ocr_task:book" not in store

@@ -14,7 +14,10 @@
           {{ _('OCR Failed') }}
       </h3>
       <p class="text-sm text-red-700 font-medium leading-relaxed">We weren't able to complete OCR on this project using {{ engine_label }} with {{ language }} language. If you
-      believe this is an error, please <a href="{{ url_for('about.contact') }}" class="underline font-bold">{{ _('let us know') }}</a> and {{ _("we'll fix the error as soon as we can.") }}
+      believe this is an error, please <a href="{{ url_for('about.contact') }}" class="underline font-bold">{{ _('let us know') }}</a> and {{ _("we'll fix the error as soon as we can.") }}</p>
+      {% if total %}
+      <p class="text-sm text-red-700 font-medium leading-relaxed mt-2">{{ _('%(current)s of %(total)s pages were completed and saved; %(failed)s failed. Run OCR again to process only the remaining pages.', current=current, total=total, failed=failed_tasks) }}</p>
+      {% endif %}
   </div>
 
 {% elif status == 'CANCELLED' %}

@@ -51,11 +51,8 @@
 
 
 {# Show messages added with the `flash()` call. #}
-{% macro flash_messages() %}
-{% with messages = get_flashed_messages(with_categories=true) %}
-{% if messages %}
-<div class="fixed top-4 right-4 z-[9999] flex flex-col gap-3 w-full max-w-sm px-4 sm:px-0 pointer-events-none">
-  {% for category, message in messages %}
+{# One toast. `category` is a flash category. #}
+{% macro toast(category, message) %}
   <div
     x-data="{ show: true, percent: 100 }"
     x-show="show"
@@ -99,7 +96,7 @@
       <p class="text-[10px] uppercase font-black tracking-widest text-slate-400">
         {{ _('Success') if category in ['success', 'message'] else (_('Warning') if category in ['warning', 'warn'] else _('Error')) }}
       </p>
-      <p class="text-sm font-semibold leading-relaxed">
+      <p data-toast-message class="text-sm font-semibold leading-relaxed">
         {{ message }}
       </p>
     </div>
@@ -117,6 +114,16 @@
       ></div>
     </div>
   </div>
+{% endmacro %}
+
+
+{# Flashed messages, shown as toasts. For toasts from JS, see include/toasts.html. #}
+{% macro flash_messages() %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% if messages %}
+<div id="toast-container" class="fixed top-4 right-4 z-[9999] flex flex-col gap-3 w-full max-w-sm px-4 sm:px-0 pointer-events-none">
+  {% for category, message in messages %}
+  {{ toast(category, message) }}
   {% endfor %}
 </div>
 {% endif %}

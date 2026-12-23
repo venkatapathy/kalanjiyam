@@ -562,7 +562,11 @@ def edit(slug):
     # Restrict guests to editing only their own created projects
     if not current_user.is_authenticated:
         fingerprint_id = request.cookies.get("device_fingerprint")
-        if project_.creator_id is not None or project_.fingerprint_id != fingerprint_id:
+        if (
+            project_.creator_id is not None
+            or not project_.fingerprint_id
+            or project_.fingerprint_id != fingerprint_id
+        ):
             abort(403)
 
     form = EditMetadataForm(obj=project_)
@@ -660,7 +664,11 @@ def move_folder(slug):
     # Restrict guests to editing only their own created projects
     if not current_user.is_authenticated:
         fingerprint_id = request.cookies.get("device_fingerprint")
-        if project_.creator_id is not None or project_.fingerprint_id != fingerprint_id:
+        if (
+            project_.creator_id is not None
+            or not project_.fingerprint_id
+            or project_.fingerprint_id != fingerprint_id
+        ):
             abort(403)
 
     target_folder = request.form.get("folder")
@@ -1016,7 +1024,11 @@ def batch_processes(slug):
     # Restrict guests to editing only their own created projects
     if not current_user.is_authenticated:
         fingerprint_id = request.cookies.get("device_fingerprint")
-        if project_.creator_id is not None or project_.fingerprint_id != fingerprint_id:
+        if (
+            project_.creator_id is not None
+            or not project_.fingerprint_id
+            or project_.fingerprint_id != fingerprint_id
+        ):
             abort(403)
 
     return render_template(
@@ -1035,7 +1047,11 @@ def search_operations(slug):
     # Restrict guests to editing only their own created projects
     if not current_user.is_authenticated:
         fingerprint_id = request.cookies.get("device_fingerprint")
-        if project_.creator_id is not None or project_.fingerprint_id != fingerprint_id:
+        if (
+            project_.creator_id is not None
+            or not project_.fingerprint_id
+            or project_.fingerprint_id != fingerprint_id
+        ):
             abort(403)
 
     return render_template(
@@ -1070,12 +1086,26 @@ def delete_project(slug):
     else:
         # Restrict guests to deleting only their own created projects
         fingerprint_id = request.cookies.get("device_fingerprint")
-        if project_.creator_id is not None or project_.fingerprint_id != fingerprint_id:
+        if (
+            project_.creator_id is not None
+            or not project_.fingerprint_id
+            or project_.fingerprint_id != fingerprint_id
+        ):
             abort(403)
 
     form = DeleteProjectForm()
     if form.validate_on_submit():
         if form.slug.data == slug:
+            from kalanjiyam.utils.quotas import adjust_storage_usage
+            from kalanjiyam.utils.storage import get_storage, project_prefix
+
+            storage = get_storage()
+            prefix = project_prefix(slug)
+            org_id = project_.groups[0].id if project_.groups else None
+            creator_id = project_.creator_id
+            deleted_bytes = (
+                storage.total_size(prefix) if (org_id or creator_id) else 0
+            )
             session = q.get_session()
             from kalanjiyam.models.batch import BatchItem
 
@@ -1091,9 +1121,11 @@ def delete_project(slug):
 
             enqueue_project_removal(deleted_project_id)
 
-            from kalanjiyam.utils.storage import get_storage, project_prefix
-
-            get_storage().delete_prefix(project_prefix(slug))
+            storage.delete_prefix(prefix)
+            if (org_id or creator_id) and deleted_bytes:
+                adjust_storage_usage(
+                    org_id=org_id, user_id=creator_id, delta_bytes=-deleted_bytes
+                )
 
             flash(_l("Deleted project %(slug)s", slug=slug), "success")
             return redirect(url_for("proofing.index"))
@@ -1756,7 +1788,7 @@ def confirm_changes(slug):
                 LOG.error(
                     f"{__name__}: Page not found for project - {project_.slug}, page : {page_slug}"
                 )
-                return render_template(url_for("proofing.project.replace", slug=slug))
+                return redirect(url_for("proofing.project.replace", slug=slug))
 
             latest = page.revisions[-1]
             current_lines = latest.content.splitlines()
@@ -1914,6 +1946,7 @@ def batch_ocr(slug):
             flash(_l("Unsupported OCR engine selected."), "error")
         else:
             queue_name = "low_priority" if not current_user.is_authenticated else None
+            acting_user_id = current_user.id if current_user.is_authenticated else None
             task = ocr_tasks.run_ocr_for_project(
                 app_env=current_app.config["KALANJIYAM_ENVIRONMENT"],
                 project=project_,
@@ -1921,6 +1954,7 @@ def batch_ocr(slug):
                 language=language,
                 queue=queue_name,
                 use_caption_naming=use_caption_naming,
+                user_id=acting_user_id,
             )
             if task:
                 # Log usage action for guests
@@ -1942,6 +1976,9 @@ def batch_ocr(slug):
                     "project_slug": slug,
                 }
                 redis_client.setex(task_key, 86400, json.dumps(task_info))
+                redis_client.setex(
+                    _ocr_task_info_key(task.id), 86400, json.dumps(task_info)
+                )
 
                 from kalanjiyam.utils.user_tasks import (
                     add_user_task,
@@ -2002,6 +2039,37 @@ def batch_ocr(slug):
     )
 
 
+def _ocr_task_info_key(task_id) -> str:
+    return f"ocr_task_info:{task_id}"
+
+
+def _get_ocr_task_info(task_id) -> dict:
+    """Return the engine/language/etc. a batch OCR job was started with.
+
+    Kept apart from the per-project ``ocr_task:<slug>`` key, which is deleted as
+    soon as the job ends while the status page goes on polling.
+    """
+    try:
+        raw = redis_client.get(_ocr_task_info_key(task_id))
+        return json.loads(raw) if raw else {}
+    except Exception as e:
+        LOG.warning(f"Error getting OCR task info from Redis: {e}")
+        return {}
+
+
+def _batch_ocr_group_status(current, total, failed_tasks, revoked_tasks):
+    """Status of a batch OCR group; it only fails once every page has finished."""
+    if not total:
+        return None
+    if current == total:
+        return "SUCCESS"
+    if failed_tasks and current + failed_tasks + revoked_tasks >= total:
+        return "FAILURE"
+    if revoked_tasks:
+        return "CANCELLED"
+    return "PROGRESS"
+
+
 def _clear_ocr_task_from_redis(task_id):
     """Clear OCR task from Redis when it completes or fails."""
     try:
@@ -2038,17 +2106,9 @@ def batch_ocr_status(task_id):
     # Get task info from Redis to include engine and language
     engine = "google"
     language = "auto"
-    try:
-        for key in redis_client.scan_iter(match="ocr_task:*"):
-            task_info = redis_client.get(key)
-            if task_info:
-                task_data = json.loads(task_info)
-                if task_data.get("task_id") == task_id:
-                    engine = task_data.get("engine", "google")
-                    language = task_data.get("language") or "auto"
-                    break
-    except Exception as e:
-        LOG.warning(f"Error getting OCR task info from Redis: {e}")
+    task_data = _get_ocr_task_info(task_id)
+    engine = task_data.get("engine") or engine
+    language = task_data.get("language") or language
 
     from kalanjiyam.utils.ocr_types import REVERSE_ENGINE_MAP
 
@@ -2062,25 +2122,15 @@ def batch_ocr_status(task_id):
 
         # Check if any tasks are actively being processed
         active_tasks = sum(1 for result in r.results if result.state == "STARTED")
-        pending_tasks = sum(1 for result in r.results if result.state == "PENDING")
+        pending_tasks = sum(
+            1 for result in r.results if result.state in ("PENDING", "RETRY")
+        )
         failed_tasks = sum(1 for result in r.results if result.failed())
         revoked_tasks = sum(1 for result in r.results if result.state == "REVOKED")
 
-        status = None
-        if total:
-            if current == total:
-                status = "SUCCESS"
-                # Clear the task from Redis when complete
-                _clear_ocr_task_from_redis(task_id)
-            elif failed_tasks > 0:
-                status = "FAILURE"
-                # Clear the task from Redis when failed
-                _clear_ocr_task_from_redis(task_id)
-            elif revoked_tasks > 0:
-                status = "CANCELLED"
-                _clear_ocr_task_from_redis(task_id)
-            else:
-                status = "PROGRESS"
+        status = _batch_ocr_group_status(current, total, failed_tasks, revoked_tasks)
+        if status in ("SUCCESS", "FAILURE", "CANCELLED"):
+            _clear_ocr_task_from_redis(task_id)
 
         data = {
             "status": status,
@@ -2273,6 +2323,7 @@ def batch_enhanced_ocr(slug):
             flash(_l("Unsupported OCR engine selected."), "error")
         else:
             queue_name = "low_priority" if not current_user.is_authenticated else None
+            acting_user_id = current_user.id if current_user.is_authenticated else None
             task = ocr_tasks.run_enhanced_ocr_for_project(
                 app_env=current_app.config["KALANJIYAM_ENVIRONMENT"],
                 project=project_,
@@ -2285,6 +2336,7 @@ def batch_enhanced_ocr(slug):
                 upscale_factor=upscale_factor,
                 queue=queue_name,
                 use_caption_naming=use_caption_naming,
+                user_id=acting_user_id,
             )
             if task:
                 if not current_user.is_authenticated:
@@ -2310,6 +2362,9 @@ def batch_enhanced_ocr(slug):
                     "project_slug": slug,
                 }
                 redis_client.setex(task_key, 86400, json.dumps(task_info))
+                redis_client.setex(
+                    _ocr_task_info_key(task.id), 86400, json.dumps(task_info)
+                )
 
                 from kalanjiyam.utils.user_tasks import (
                     add_user_task,
@@ -2406,18 +2461,10 @@ def batch_enhanced_ocr_status(task_id):
     engine = "dots_ocr"
     profile = "hybrid_binarization"
     language = "auto"
-    try:
-        for key in redis_client.scan_iter(match="enhanced_ocr_task:*"):
-            task_info = redis_client.get(key)
-            if task_info:
-                task_data = json.loads(task_info)
-                if task_data.get("task_id") == task_id:
-                    engine = task_data.get("engine", "dots_ocr")
-                    profile = task_data.get("profile", "hybrid_binarization")
-                    language = task_data.get("language") or "auto"
-                    break
-    except Exception as e:
-        LOG.warning(f"Error getting Enhanced OCR task info from Redis: {e}")
+    task_data = _get_ocr_task_info(task_id)
+    engine = task_data.get("engine") or engine
+    profile = task_data.get("profile") or profile
+    language = task_data.get("language") or language
 
     from kalanjiyam.utils.ocr_types import REVERSE_ENGINE_MAP
 
@@ -2430,23 +2477,15 @@ def batch_enhanced_ocr_status(task_id):
         percent = (current / total * 100) if total > 0 else 0
 
         active_tasks = sum(1 for result in r.results if result.state == "STARTED")
-        pending_tasks = sum(1 for result in r.results if result.state == "PENDING")
+        pending_tasks = sum(
+            1 for result in r.results if result.state in ("PENDING", "RETRY")
+        )
         failed_tasks = sum(1 for result in r.results if result.failed())
         revoked_tasks = sum(1 for result in r.results if result.state == "REVOKED")
 
-        status = None
-        if total:
-            if current == total:
-                status = "SUCCESS"
-                _clear_enhanced_ocr_task_from_redis(task_id)
-            elif failed_tasks > 0:
-                status = "FAILURE"
-                _clear_enhanced_ocr_task_from_redis(task_id)
-            elif revoked_tasks > 0:
-                status = "CANCELLED"
-                _clear_enhanced_ocr_task_from_redis(task_id)
-            else:
-                status = "PROGRESS"
+        status = _batch_ocr_group_status(current, total, failed_tasks, revoked_tasks)
+        if status in ("SUCCESS", "FAILURE", "CANCELLED"):
+            _clear_enhanced_ocr_task_from_redis(task_id)
 
         data = {
             "status": status,
@@ -2604,6 +2643,7 @@ def batch_translate(slug):
             )
 
         queue_name = "low_priority" if not current_user.is_authenticated else None
+        acting_user_id = current_user.id if current_user.is_authenticated else None
         task = translation_tasks.run_translation_for_project(
             app_env=current_app.config["KALANJIYAM_ENVIRONMENT"],
             project=project_,
@@ -2612,6 +2652,7 @@ def batch_translate(slug):
             engine=engine,
             glossary=glossary,
             queue=queue_name,
+            user_id=acting_user_id,
         )
         if task:
             # Store task info in Redis with expiration (24 hours)

@@ -235,6 +235,13 @@ def _call_model_for_chunk(
                 )
             except Exception:
                 pass
+            if (
+                resp.status_code == 404
+                and payload["model"] == "gemma-4"
+                and "model" in str(detail).lower()
+            ):
+                payload = {**payload, "model": "gemma-4-31b"}
+                continue
             raise ExtractionError(
                 f"AI service error ({resp.status_code}): {detail}"
             )

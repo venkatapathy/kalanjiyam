@@ -5,7 +5,7 @@ from sqlalchemy.engine import Engine
 import kalanjiyam.database as db
 from kalanjiyam import create_app
 from kalanjiyam.consts import BOT_USERNAME, TEXT_CATEGORIES
-from kalanjiyam.queries import get_engine, get_session
+from kalanjiyam.queries import get_engine, get_session, get_session_class
 from kalanjiyam.seed.lookup import page_status as page_status_seeding
 from kalanjiyam.seed.lookup import role as role_seeding
 
@@ -190,8 +190,35 @@ def initialize_test_db():
     session.commit()
 
 
+class _FakeClaimStore:
+    """In-memory stand-in for the Redis calls that slug claims make."""
+
+    def __init__(self):
+        self.data = {}
+
+    def set(self, key, value, nx=False, ex=None):
+        if nx and key in self.data:
+            return None
+        self.data[key] = value
+        return True
+
+    def delete(self, *keys):
+        for key in keys:
+            self.data.pop(key, None)
+
+
+@pytest.fixture(autouse=True)
+def slug_claim_store(monkeypatch):
+    """Keep slug claims out of any real Redis, and out of other tests."""
+    store = _FakeClaimStore()
+    monkeypatch.setattr("kalanjiyam.utils.slug_claims.get_redis_client", lambda: store)
+    return store
+
+
 @pytest.fixture(scope="session")
 def flask_app():
+    get_engine.cache_clear()
+    get_session_class.cache_clear()
     app = create_app("testing")
     app.config.update({"TESTING": True})
     app.test_client_class = FlaskLoginClient

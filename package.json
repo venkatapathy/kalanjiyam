@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "@sentry/browser": "^11.27.0",
     "@tiptap/core": "^2.1.13",
     "@tiptap/extension-image": "^2.1.13",
     "@tiptap/extension-link": "^2.1.13",

@@ -262,3 +262,107 @@ def test_ocr_response_to_api_dict_stamps_provenance():
     assert block["source"]["model"] == "surya-rec/0.6.1"
     assert "ocr_at" in block["source"]
     assert "manually_edited" not in block  # fresh OCR is not edited
+
+
+def test_to_html_flow_includes_image_figures_and_skips_decorative_chrome():
+    from kalanjiyam.utils.page_document import Block
+
+    doc = PageDocument(
+        page_width=1000,
+        page_height=1400,
+        pipeline="pdf_extract",
+        layout_html="",
+        content_format="blocks",
+        blocks=[
+            Block(id="hdr", type="running-header", bbox=[0, 0, 100, 20], content="Header", reading_order=1),
+            Block(id="empty_fig", type="figure", bbox=[10, 30, 100, 80], content="[Diagram]", reading_order=2),
+            Block(
+                id="fig1",
+                type="figure",
+                bbox=[10, 100, 300, 400],
+                content='<img class="max-w-full h-auto rounded-lg" src="/api/img/1.jpg">',
+                reading_order=3,
+            ),
+            Block(id="p1", type="paragraph", bbox=[10, 420, 500, 500], content="Body text", reading_order=4),
+            Block(id="pg", type="page-number", bbox=[450, 1350, 500, 1380], content="5", reading_order=5),
+        ],
+    )
+
+    flow_html = doc.to_html(replica=False)
+    assert "Header" not in flow_html
+    assert "[Diagram]" not in flow_html
+    assert ">5<" not in flow_html
+    assert '<p data-block-id="fig1"><img class="max-w-full h-auto rounded-lg" src="/api/img/1.jpg"></p>' in flow_html
+    assert '<p data-block-id="p1">Body text</p>' in flow_html
+
+
+def test_angle_bracket_placeholders_preserved_in_plain_text_and_html():
+    from kalanjiyam.utils.page_document import Block
+
+    doc = PageDocument(
+        page_width=1000,
+        page_height=1400,
+        pipeline="standard",
+        layout_html=None,
+        content_format="blocks",
+        blocks=[
+            Block(
+                id="b1",
+                type="paragraph",
+                bbox=[10, 10, 500, 50],
+                content='<img src="/static/sig.png"> Sign: <Name of External Examiner>',
+                reading_order=1,
+            )
+        ],
+    )
+
+    assert doc.to_plain_text() == "Sign: <Name of External Examiner>"
+    flow_html = doc.to_html(replica=False)
+    assert '<img src="/static/sig.png">' in flow_html
+    assert "Sign: &lt;Name of External Examiner&gt;" in flow_html
+    replica_html = doc.to_html(replica=True)
+    assert '<img src="/static/sig.png">' in replica_html
+    assert "Sign: &lt;Name of External Examiner&gt;" in replica_html
+
+
+def test_resolve_vertical_overlaps_preserves_columns_and_pushes_collisions():
+    from kalanjiyam.utils.page_document import resolve_vertical_overlaps
+
+    rects = [
+        (40.0, 40.0, 550.0, 140.0),   # wide header expanded into next row
+        (40.0, 110.0, 280.0, 190.0),  # left col overlapping header
+        (310.0, 110.0, 550.0, 190.0), # right col overlapping header (side-by-side with left col)
+        (40.0, 180.0, 280.0, 240.0),  # left col overlapping first left col block
+    ]
+    resolved = resolve_vertical_overlaps(rects, min_gap=2.0)
+
+    # Header stays at top
+    assert resolved[0] == (40.0, 40.0, 550.0, 140.0)
+    # Left and right columns both pushed below header, still side-by-side at y1=142
+    assert resolved[1][1] == 142.0 and resolved[1][3] == 222.0
+    assert resolved[2][1] == 142.0 and resolved[2][3] == 222.0
+    # Second left column block pushed below first left column block
+    assert resolved[3][1] == 224.0 and resolved[3][3] == 284.0
+
+
+def test_replica_html_resolves_overlapping_and_invalid_bboxes():
+    import re
+    from kalanjiyam.utils.page_document import Block
+
+    doc = PageDocument(
+        page_width=1000,
+        page_height=1000,
+        pipeline="standard",
+        layout_html=None,
+        content_format="blocks",
+        blocks=[
+            Block(id="b1", type="paragraph", bbox=[50, 100, 950, 300], content="Top", reading_order=1),
+            Block(id="b2", type="paragraph", bbox=[50, 200, 950, 350], content="Overlapping", reading_order=2),
+            Block(id="b3", type="paragraph", bbox=[0, 0, 0, 0], content="Unpositioned", reading_order=3),
+        ],
+    )
+    html = doc.to_html(replica=True)
+    tops = [float(m) for m in re.findall(r"top:([\d.]+)%", html)]
+    assert len(tops) == 3
+    assert tops[0] < tops[1] < tops[2]
+    assert tops[1] >= 30.0  # pushed past b1's bottom (300/1000 = 30%)

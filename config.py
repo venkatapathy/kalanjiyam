@@ -267,6 +267,12 @@ class BaseConfig:
     #: We use Sentry to get notifications about server errors.
     SENTRY_DSN = _env("SENTRY_DSN")
 
+    #: Sentry DSN for browser (JavaScript) errors. This is sent to every
+    #: visitor's browser, which Sentry DSNs are designed for. Prefer a separate
+    #: Sentry project so browser noise does not bury server alerts; if unset,
+    #: falls back to ``SENTRY_DSN``.
+    SENTRY_BROWSER_DSN = _env("SENTRY_BROWSER_DSN") or SENTRY_DSN
+
     #: OCR backend: ``local`` (in-process) or ``remote`` (OCR service API).
     OCR_BACKEND = _env("OCR_BACKEND", "remote")
 
@@ -291,6 +297,11 @@ class BaseConfig:
     TRANSLATION_SERVICE_API_KEY = AI_SERVICE_API_KEY
     TRANSLATION_SERVICE_API_KEY_2 = AI_SERVICE_API_KEY_2
     TRANSLATION_SERVICE_TIMEOUT = AI_SERVICE_TIMEOUT
+
+    #: Local glossaries (index.json + <src>-<tgt>/<name>.csv). Empty disables them.
+    GLOSSARY_DIR = _env("GLOSSARY_DIR", "")
+    #: Most glossary terms sent with one translation request.
+    GLOSSARY_MAX_TERMS = int(_env("GLOSSARY_MAX_TERMS", "40") or "40")
 
     BHARATGEN_TRANSLATION_API_URL = f"{AI_SERVICE_URL.rstrip('/')}/chat/completions"
     BHARATGEN_TRANSLATION_API_KEY = AI_SERVICE_API_KEY
@@ -331,8 +342,8 @@ class BaseConfig:
         AI_SERVICE_API_KEY_2 or OCR_SERVICE_API_KEY_2,
     )
 
-    #: Default ASR model (e.g. asr-large, asr-sanskrit).
-    DEFAULT_ASR_MODEL = _env("DEFAULT_ASR_MODEL", "asr-large")
+    #: Default ASR model.
+    DEFAULT_ASR_MODEL = _env("DEFAULT_ASR_MODEL", "whisper-large-v3")
 
     #: Timeout in seconds for ASR HTTP requests.
     ASR_SERVICE_TIMEOUT = int(_env("ASR_SERVICE_TIMEOUT", "30") or "30")
@@ -341,7 +352,7 @@ class BaseConfig:
     DEFAULT_OCR_ENGINE = _env("DEFAULT_OCR_ENGINE", "gemma_ocr")
 
     #: Default Translation engine/model.
-    DEFAULT_TRANSLATION_ENGINE = _env("DEFAULT_TRANSLATION_ENGINE", "llm_gemma")
+    DEFAULT_TRANSLATION_ENGINE = _env("DEFAULT_TRANSLATION_ENGINE", "param_translate")
 
     #: Default model for OCR structure extraction via AI service chat completions.
     STRUCTURE_EXTRACT_MODEL = _env("STRUCTURE_EXTRACT_MODEL", "gemma-4")

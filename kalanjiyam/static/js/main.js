@@ -1,5 +1,7 @@
 /* globals Alpine, Sanscript */
 
+// Must be first so Sentry is listening before any other module runs.
+import './sentry';
 import { $ } from './core.ts';
 import Dictionary from './dictionary';
 import HamburgerButton from './hamburger-button';
@@ -10,6 +12,8 @@ import SortableList from './sortable-list';
 import SearchBar from './search-bar';
 import topKTracker, { DEFAULT_TOPICS } from './topk-search';
 import booksCatalog from './books-catalog';
+import AmbientParticles from './ambient-particles';
+import HeaderEffects from './header-effects';
 
 window.addEventListener('alpine:init', () => {
   const $drawer = document.getElementById('mobile-drawer');
@@ -56,4 +60,6 @@ window.addEventListener('alpine:init', () => {
 
 (() => {
   HamburgerButton.init();
+  AmbientParticles.init();
+  HeaderEffects.init();
 })();

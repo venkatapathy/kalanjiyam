@@ -3,7 +3,7 @@
 from datetime import datetime
 import hashlib
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, String
 from sqlalchemy import Text as Text_
 from sqlalchemy.orm import relationship
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -39,6 +39,9 @@ class User(KalanjiyamUserMixin, Base):
 
     #: If the user has verified their email.
     is_verified = Column(Boolean, nullable=False, default=False)
+
+    #: If the user must change their password on next login.
+    must_change_password = Column(Boolean, nullable=False, default=False)
     #: Primary organization/group for this user.
     organization_id = Column(
         Integer, ForeignKey("groups.id"), nullable=True, index=True
@@ -50,6 +53,9 @@ class User(KalanjiyamUserMixin, Base):
 
     #: Number of translation credits used by this user.
     translation_credits_used = Column(Integer, nullable=False, default=0)
+
+    #: Cached storage usage in bytes for this user's projects.
+    storage_used_bytes = Column(BigInteger, nullable=False, default=0)
 
     #: All roles available for this user.
     roles = relationship("Role", secondary="user_roles")
@@ -76,6 +82,10 @@ class User(KalanjiyamUserMixin, Base):
     def set_is_verified(self, is_verified: bool):
         """Update is_verified."""
         self.is_verified = is_verified
+
+    def set_must_change_password(self, must_change_password: bool):
+        """Update must_change_password."""
+        self.must_change_password = must_change_password
 
     def check_password(self, raw_password: str) -> bool:
         """Check if the given password matches the user's hash."""
