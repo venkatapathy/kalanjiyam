@@ -123,6 +123,21 @@
           </label>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             
+            <!-- Show-through Removal -->
+            <label class="relative p-3.5 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between"
+                   :class="enhancementProfile === 'bleed_through' ? 'border-violet-600 bg-violet-50/50 shadow-xs' : 'border-slate-200 hover:border-slate-300 bg-white'">
+              <input type="radio" name="profile" value="bleed_through" x-model="enhancementProfile" class="sr-only" />
+              <div>
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-xs font-bold text-slate-900">{{ _("Show-through Removal") }}</span>
+                  <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800">{{ _("Thin paper") }}</span>
+                </div>
+                <p class="text-[11px] text-slate-600 leading-relaxed">
+                  {{ _("Whitens print showing through from the other side while keeping fine letter details. Best for printed books; use with 2x upscaling for low-resolution scans. Also removes faint pictures.") }}
+                </p>
+              </div>
+            </label>
+
             <!-- Hybrid Binarization -->
             <label class="relative p-3.5 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between"
                    :class="enhancementProfile === 'hybrid_binarization' ? 'border-violet-600 bg-violet-50/50 shadow-xs' : 'border-slate-200 hover:border-slate-300 bg-white'">

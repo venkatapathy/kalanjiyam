@@ -493,6 +493,7 @@ export default () => ({
         'sharpen': 'Sharpen',
         'text_enhancement': 'Text Enhancement',
         'hybrid_binarization': 'Hybrid Binarization',
+        'bleed_through': 'Show-through Removal',
         'hybrid': 'Hybrid Binarization',
       };
       const num = engineMap[engine] || engine;

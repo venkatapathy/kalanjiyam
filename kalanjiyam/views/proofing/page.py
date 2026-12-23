@@ -300,6 +300,7 @@ def get_version_display_name(version_key: str) -> str:
                 "sharpen": _l("Sharpen"),
                 "text_enhancement": _l("Text Enhancement"),
                 "hybrid_binarization": _l("Hybrid Binarization"),
+                "bleed_through": _l("Show-through Removal"),
                 "hybrid": _l("Hybrid Binarization"),
             }
             profile_label = profile_map.get(

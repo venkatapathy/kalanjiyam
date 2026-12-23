@@ -2039,3 +2039,34 @@ def test_bottom_boundary_at_image_edge_does_not_error():
 
 
 
+
+
+# ---------------------------------------------------------------------------
+# Show-through removal
+# ---------------------------------------------------------------------------
+def _thin_paper_page(ink):
+    """A page with ink strokes on top of a faint picture from the reverse side."""
+    from PIL import ImageDraw, ImageFilter
+
+    page = Image.new("RGB", (600, 800), (250, 250, 250))
+    draw = ImageDraw.Draw(page)
+    draw.ellipse((100, 100, 500, 500), fill=(215, 215, 215))
+    if ink is not None:
+        for y in range(150, 460, 40):
+            draw.line((150, y, 450, y), fill=(ink,) * 3, width=4)
+    return page.filter(ImageFilter.GaussianBlur(0.8))
+
+
+def test_bleed_through_removes_reverse_print_and_keeps_soft_strokes():
+    out = preprocess_image(_thin_paper_page(75), "bleed_through").convert("L")
+    # Reverse-side picture and its outline are gone, between and around lines.
+    assert out.getpixel((300, 170)) == 255
+    assert out.crop((90, 90, 510, 140)).getextrema() == (255, 255)
+    # Every stroke survives, with intermediate grays (i.e. not binarized).
+    assert all(out.getpixel((300, y)) < 110 for y in range(150, 460, 40))
+    assert len(set(out.crop((290, 140, 310, 160)).getdata())) > 2
+
+
+def test_bleed_through_leaves_page_without_dark_ink_untouched():
+    page = _thin_paper_page(None)
+    assert preprocess_image(page, "bleed_through").tobytes() == page.tobytes()

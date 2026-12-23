@@ -436,233 +436,117 @@ these components in our help text and documentation.
 
 {% macro _book_enhanced_ocr_controls(ocr_status, engine_choices, button_css) %}
 {% set is_restricted_ocr = is_restricted_ocr_user(current_user) %}
-<div class="relative" @click.outside="enhancedOcrDropdownOpen=false; openOcrLang=false; openAddLang=false">
+<div class="relative" @click.outside="enhancedOcrDropdownOpen=false">
   <button class="{{ button_css }} flex items-center justify-center text-royalblue hover:text-blue-700 hover:bg-royalblue/10 transition-colors"
-     @click.prevent="enhancedOcrDropdownOpen=!enhancedOcrDropdownOpen; if (enhancedOcrDropdownOpen) { ocrDropdownOpen=false; translationDropdownOpen=false; updateLanguageOptions(); } else { openOcrLang=false; openAddLang=false; }"
+     @click.prevent="enhancedOcrDropdownOpen=!enhancedOcrDropdownOpen; if (enhancedOcrDropdownOpen) { ocrDropdownOpen=false; translationDropdownOpen=false; updateLanguageOptions(); }"
      title="{{ _('Enhanced OCR') }}">
     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456zM16.894 20.567L16.5 21.75l-.394-1.183a2.25 2.25 0 00-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 001.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 001.423 1.423l1.183.394-1.183.394a2.25 2.25 0 00-1.423 1.423z"></path>
     </svg>
   </button>
-  <div x-show="enhancedOcrDropdownOpen" x-cloak class="dropdown-pane w-80 right-0 left-auto flex flex-col shadow-2xl rounded-xl border border-slate-200 bg-white z-50" x-data="{ openOcrLang: false, openAddLang: false }">
-    <!-- Header (Sticky Top) -->
-    <div class="px-3 py-2 border-b border-slate-100 flex items-center justify-between shrink-0 bg-slate-50/50">
-      <div class="flex items-center gap-1.5 font-semibold text-xs text-slate-800">
-        <svg class="w-4 h-4 text-royalblue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"></path>
-        </svg>
-        <span>{{ _('Enhanced OCR') }}</span>
-      </div>
-    </div>
-
-    <!-- Scrollable Body -->
-    <div class="p-2.5 space-y-2">
-      <!-- Enhancement Profile 2x2 Compact Grid -->
-      <div>
-        <label class="block text-[11px] text-slate-500 mb-1 font-medium">{{ _('Enhancement Profile') }}</label>
-        <div class="grid grid-cols-2 gap-1.5">
-          <button type="button" @click.prevent.stop="selectedEnhancementProfile = 'document_cleanup'"
-                  class="p-1.5 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between"
-                  :class="selectedEnhancementProfile === 'document_cleanup' ? 'border-royalblue bg-royalblue/10 text-royalblue font-semibold ring-1 ring-royalblue' : 'border-slate-200 hover:bg-slate-50 text-slate-700'">
-            <div class="flex items-center justify-between w-full">
-              <span class="text-xs">{{ _('Document Cleanup') }}</span>
-            </div>
-            <span class="text-[10px] text-slate-500 font-normal leading-tight mt-0.5">{{ _('Remove stains & normalize background') }}</span>
-          </button>
-
-          <button type="button" @click.prevent.stop="selectedEnhancementProfile = 'bg_clahe'"
-                  class="p-1.5 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between"
-                  :class="selectedEnhancementProfile === 'bg_clahe' || selectedEnhancementProfile === 'background_clahe' ? 'border-royalblue bg-royalblue/10 text-royalblue font-semibold ring-1 ring-royalblue' : 'border-slate-200 hover:bg-slate-50 text-slate-700'">
-            <div class="text-xs">{{ _('BG + CLAHE') }}</div>
-            <span class="text-[10px] text-slate-500 font-normal leading-tight mt-0.5">{{ _('Flatten lighting & contrast') }}</span>
-          </button>
-
-          <button type="button" @click.prevent.stop="selectedEnhancementProfile = 'sharpen'"
-                  class="p-1.5 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between"
-                  :class="selectedEnhancementProfile === 'sharpen' ? 'border-royalblue bg-royalblue/10 text-royalblue font-semibold ring-1 ring-royalblue' : 'border-slate-200 hover:bg-slate-50 text-slate-700'">
-            <div class="text-xs">{{ _('Sharpen') }}</div>
-            <span class="text-[10px] text-slate-500 font-normal leading-tight mt-0.5">{{ _('Enhance glyph edges') }}</span>
-          </button>
-
-          <button type="button" @click.prevent.stop="selectedEnhancementProfile = 'text_enhancement'"
-                  class="p-1.5 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between"
-                  :class="selectedEnhancementProfile === 'text_enhancement' ? 'border-royalblue bg-royalblue/10 text-royalblue font-semibold ring-1 ring-royalblue' : 'border-slate-200 hover:bg-slate-50 text-slate-700'">
-            <div class="text-xs">{{ _('Text Enhancement') }}</div>
-            <span class="text-[10px] text-slate-500 font-normal leading-tight mt-0.5">{{ _('Improve faint text') }}</span>
-          </button>
-
-          <button type="button" @click.prevent.stop="selectedEnhancementProfile = 'hybrid_binarization'"
-                  class="p-1.5 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between col-span-2"
-                  :class="selectedEnhancementProfile === 'hybrid_binarization' || selectedEnhancementProfile === 'hybrid' ? 'border-royalblue bg-royalblue/10 text-royalblue font-semibold ring-1 ring-royalblue' : 'border-slate-200 hover:bg-slate-50 text-slate-700'">
-            <div class="flex items-center justify-between w-full">
-              <span class="text-xs font-medium">{{ _('Hybrid Binarization') }}</span>
-              <span class="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-royalblue/10 text-royalblue uppercase tracking-wider">{{ _('Manuscript') }}</span>
-            </div>
-            <span class="text-[10px] text-slate-500 font-normal leading-tight mt-0.5">{{ _('Adaptive TSMO + Nick for historical paper & bleed-through') }}</span>
-          </button>
-        </div>
+  {% set select_css = "w-full bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs text-slate-700 cursor-pointer focus:outline-none focus:border-royalblue" %}
+  {% set label_css = "block text-[11px] text-slate-500 mb-1 font-medium" %}
+  {% set check_css = "rounded border-slate-300 text-royalblue focus:ring-royalblue/20 shrink-0" %}
+  {# Below `sm` the pane spans the viewport beside the side-menu tab; the body scrolls so the footer stays visible. #}
+  <div x-show="enhancedOcrDropdownOpen" x-cloak
+       class="dropdown-pane fixed left-9 right-2 top-28 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:w-72 flex flex-col shadow-2xl rounded-xl border border-slate-200 bg-white z-50"
+       style="max-height: calc(100vh - 7.5rem); max-height: calc(100dvh - 7.5rem)">
+    <div class="p-3 space-y-2.5 overflow-y-auto min-h-0">
+      <!-- Enhancement Profile -->
+      <div x-data="{ hints: {
+             document_cleanup: {{ _('Remove stains & normalize background')|tojson|forceescape }},
+             bg_clahe: {{ _('Flatten lighting & contrast')|tojson|forceescape }},
+             sharpen: {{ _('Enhance glyph edges')|tojson|forceescape }},
+             text_enhancement: {{ _('Improve faint text')|tojson|forceescape }},
+             bleed_through: {{ _('Thin paper: hide the other side, keep letter details')|tojson|forceescape }},
+             hybrid_binarization: {{ _('Old manuscripts & heavy bleed-through')|tojson|forceescape }}
+           } }">
+        <label for="enhanced-profile-select" class="{{ label_css }}">{{ _('Enhancement') }}</label>
+        <select id="enhanced-profile-select" x-model="selectedEnhancementProfile" class="{{ select_css }}">
+          <option value="document_cleanup">{{ _('Document Cleanup') }}</option>
+          <option value="bg_clahe">{{ _('BG + CLAHE') }}</option>
+          <option value="sharpen">{{ _('Sharpen') }}</option>
+          <option value="text_enhancement">{{ _('Text Enhancement') }}</option>
+          <option value="bleed_through">{{ _('Show-through Removal') }}</option>
+          <option value="hybrid_binarization">{{ _('Hybrid Binarization') }}</option>
+        </select>
+        <p class="text-[10px] text-slate-500 leading-tight mt-1" x-text="hints[selectedEnhancementProfile]"></p>
       </div>
 
-      <!-- OCR Engine Selection -->
-      {% if not is_restricted_ocr %}
+      <!-- OCR Engine -->
+      {% if not is_restricted_ocr and engine_choices %}
       <div>
-        <label class="block text-[11px] text-slate-500 mb-1 font-medium">{{ _('OCR Engine') }}</label>
-        {% if engine_choices %}
-        <div class="grid grid-cols-2 gap-1.5">
+        <label for="enhanced-engine-select" class="{{ label_css }}">{{ _('OCR Engine') }}</label>
+        <select id="enhanced-engine-select" class="{{ select_css }}"
+                :value="selectedEngine" @change="selectOcrEngine($event.target.value, true)">
           {% for e in engine_choices %}
-          <button @click.prevent.stop="selectOcrEngine('{{ e.value }}', true)"
-                  class="ocr-engine-btn flex items-center justify-between gap-1 py-1.5 px-2 text-xs"
-                  :class="selectedEngine === '{{ e.value }}' ? 'active' : ''">
-            <span class="truncate">{{ e.label }}</span>
-            {% if e.is_recommended %}
-            <svg class="w-3.5 h-3.5 text-amber-400 fill-current shrink-0" viewBox="0 0 20 20" title="{{ _('Recommended') }}">
-              <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"></path>
-            </svg>
-            {% endif %}
-          </button>
+          <option value="{{ e.value }}">{{ e.label }}{% if e.is_recommended %} ★{% endif %}</option>
           {% endfor %}
-        </div>
-        {% endif %}
+        </select>
       </div>
       {% endif %}
 
-      <!-- Language Selection (Hidden for v2+ or engines without language lists) -->
-      <div x-show="showLanguageSelect" x-cloak class="relative" :class="openOcrLang ? 'z-30' : 'z-20'" @click.outside="openOcrLang = false">
-        <label class="block text-[11px] text-slate-500 mb-1 font-medium">{{ _('Language') }}</label>
-        <select class="hidden ocr-primary-language-select" x-model="selectedLanguage" id="enhanced-language-select"></select>
-        <button type="button" @click.stop="openOcrLang = !openOcrLang; if (openOcrLang) openAddLang = false;"
-                class="w-full bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-700 flex justify-between items-center cursor-pointer select-none focus:outline-none focus:border-royalblue">
-          <span class="truncate" x-text="getOcrSelectedLanguageLabel()"></span>
-          <svg class="w-3.5 h-3.5 text-slate-400 ml-1.5 shrink-0 transition-transform duration-200" :class="openOcrLang ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
-          </svg>
-        </button>
-        <div x-show="openOcrLang" class="absolute z-[120] left-0 top-full mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-xl max-h-48 overflow-y-auto p-1 text-left" x-cloak x-transition>
-          <template x-for="lang in currentOcrLanguages" :key="lang.value">
-            <div @click="selectedLanguage = lang.value; saveSettings(); openOcrLang = false"
-                 class="px-2.5 py-1.5 text-xs rounded-lg cursor-pointer flex items-center justify-between transition-colors"
-                 :class="selectedLanguage === lang.value ? 'bg-royalblue/10 text-royalblue font-bold' : 'text-slate-700 hover:bg-slate-100 font-medium'">
-              <span class="truncate" x-text="lang.text"></span>
-              <span x-show="selectedLanguage === lang.value" class="text-royalblue font-bold ml-1">✓</span>
-            </div>
-          </template>
+      <!-- Languages (options are filled in by updateLanguageOptions) -->
+      <div x-show="showLanguageSelect" x-cloak class="flex gap-2">
+        <div class="flex-1 min-w-0">
+          <label for="enhanced-language-select" class="{{ label_css }}">{{ _('Language') }}</label>
+          <select id="enhanced-language-select" class="ocr-primary-language-select {{ select_css }}"
+                  x-model="selectedLanguage" @change="saveSettings()"></select>
+        </div>
+        <div class="flex-1 min-w-0" x-show="selectedEngine === '2' || selectedEngine === '3'" x-cloak>
+          <label for="enhanced-additional-language-select" class="{{ label_css }}">{{ _('Additional') }}</label>
+          <select id="enhanced-additional-language-select" class="ocr-additional-language-select {{ select_css }}"
+                  x-model="additionalLanguage" @change="saveSettings()"></select>
         </div>
       </div>
 
-      <div x-show="showLanguageSelect && (selectedEngine === '2' || selectedEngine === '3')" x-cloak class="relative" :class="openAddLang ? 'z-30' : 'z-10'" @click.outside="openAddLang = false">
-        <label class="block text-[11px] text-slate-500 mb-1 font-medium">{{ _('Additional language') }}</label>
-        <select class="hidden ocr-additional-language-select" x-model="additionalLanguage" id="enhanced-additional-language-select"></select>
-        <button type="button" @click.stop="openAddLang = !openAddLang; if (openAddLang) openOcrLang = false;"
-                class="w-full bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-700 flex justify-between items-center cursor-pointer select-none focus:outline-none focus:border-royalblue">
-          <span class="truncate" x-text="getOcrAdditionalLanguageLabel()"></span>
-          <svg class="w-3.5 h-3.5 text-slate-400 ml-1.5 shrink-0 transition-transform duration-200" :class="openAddLang ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
-          </svg>
-        </button>
-        <div x-show="openAddLang" class="absolute z-[120] left-0 top-full mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-xl max-h-48 overflow-y-auto p-1 text-left" x-cloak x-transition>
-          <div @click="additionalLanguage = ''; saveSettings(); openAddLang = false"
-               class="px-2.5 py-1.5 text-xs rounded-lg cursor-pointer flex items-center justify-between transition-colors"
-               :class="!additionalLanguage ? 'bg-royalblue/10 text-royalblue font-bold' : 'text-slate-700 hover:bg-slate-100 font-medium'">
-            <span>{{ _('None') }}</span>
-            <span x-show="!additionalLanguage" class="text-royalblue font-bold ml-1">✓</span>
-          </div>
-          <template x-for="lang in currentOcrLanguages" :key="lang.value">
-            <div @click="additionalLanguage = lang.value; saveSettings(); openAddLang = false"
-                 class="px-2.5 py-1.5 text-xs rounded-lg cursor-pointer flex items-center justify-between transition-colors"
-                 :class="additionalLanguage === lang.value ? 'bg-royalblue/10 text-royalblue font-bold' : 'text-slate-700 hover:bg-slate-100 font-medium'">
-              <span class="truncate" x-text="lang.text"></span>
-              <span x-show="additionalLanguage === lang.value" class="text-royalblue font-bold ml-1">✓</span>
-            </div>
-          </template>
-        </div>
-      </div>
-
-      <!-- Additional Processing: Closely Written Manuscript & Upscale Image -->
-      <div class="pt-1.5 border-t border-slate-100 space-y-1.5">
-        <label class="flex items-start gap-2 p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors"
-               :class="lineSegmentation ? 'border-royalblue bg-royalblue/5 text-royalblue' : 'text-slate-700'">
-          <input type="checkbox"
-                 x-model="lineSegmentation"
-                 class="mt-0.5 rounded border-slate-300 text-royalblue focus:ring-royalblue/20"
-                 @click.stop />
-          <div class="flex flex-col select-none">
-            <div class="flex items-center gap-1.5">
-              <span class="text-xs font-medium">{{ _('Closely Written Manuscript') }}</span>
-              <span class="text-[9px] font-semibold px-1 py-0.2 rounded bg-amber-100 text-amber-800">{{ _('Line Crop') }}</span>
-            </div>
-            <span class="text-[10px] text-slate-500 font-normal leading-tight mt-0.5">
-              {{ _('Segments & reconstructs packed lines into a single page') }}
-            </span>
-          </div>
-        </label>
-
-        <!-- Upscale Image -->
-        <div class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors"
-             :class="upscaleImage ? 'border-royalblue bg-royalblue/5' : ''">
-          <label for="enhanced-ocr-upscale-toggle" class="flex items-start gap-2 cursor-pointer">
-            <input type="checkbox"
-                   id="enhanced-ocr-upscale-toggle"
-                   x-model="upscaleImage"
-                   class="mt-0.5 rounded border-slate-300 text-royalblue focus:ring-royalblue/20"
-                   @click.stop />
-            <div class="flex flex-col select-none flex-1">
-              <div class="flex items-center gap-1.5">
-                <span class="text-xs font-medium" :class="upscaleImage ? 'text-royalblue' : 'text-slate-700'">{{ _('Upscale Image') }}</span>
-                <span class="text-[9px] font-semibold px-1 py-0.2 rounded bg-indigo-100 text-indigo-800">{{ _('Lanczos') }}</span>
-              </div>
-              <span class="text-[10px] text-slate-500 font-normal leading-tight mt-0.5">
-                {{ _('Upscales resolution before OCR') }}
-              </span>
-            </div>
+      <!-- Options -->
+      <div class="pt-2 border-t border-slate-100 space-y-2 text-xs text-slate-700">
+        <div class="flex items-center justify-between gap-2 h-6">
+          <label class="flex items-center gap-2 cursor-pointer" title="{{ _('Upscales resolution before OCR') }}">
+            <input type="checkbox" id="enhanced-ocr-upscale-toggle" x-model="upscaleImage" class="{{ check_css }}" />
+            <span>{{ _('Upscale image') }}</span>
           </label>
-          <div class="mt-1.5 flex items-center justify-between pl-5 pr-1" x-show="upscaleImage" x-cloak @click.stop @mousedown.stop @touchstart.stop>
-            <span class="text-[11px] font-medium text-slate-600">{{ _('Scale:') }}</span>
-            <select x-model="upscaleFactor" @click.stop @mousedown.stop class="text-xs py-0.5 px-2 rounded border border-slate-300 bg-white text-slate-800 focus:border-royalblue outline-none cursor-pointer">
-              <option value="1">1×</option>
-              <option value="2">2× (Recommended)</option>
-              <option value="3">3×</option>
-              <option value="4">4×</option>
-            </select>
-          </div>
+          <select x-show="upscaleImage" x-cloak x-model="upscaleFactor" aria-label="{{ _('Scale') }}"
+                  class="text-xs py-0.5 px-1.5 rounded border border-slate-200 bg-white cursor-pointer focus:outline-none focus:border-royalblue">
+            <option value="1">1×</option>
+            <option value="2">2×</option>
+            <option value="3">3×</option>
+            <option value="4">4×</option>
+          </select>
         </div>
-
-        <!-- Caption-based Figure Naming -->
-        <label class="flex items-start gap-2 p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors"
-               :class="useCaptionNaming ? 'border-royalblue bg-royalblue/5 text-royalblue' : 'text-slate-700'">
-          <input type="checkbox"
-                 x-model="useCaptionNaming"
-                 class="mt-0.5 rounded border-slate-300 text-royalblue focus:ring-royalblue/20"
-                 @click.stop />
-          <div class="flex flex-col select-none">
-            <span class="text-xs font-medium">{{ _('Name figures by caption') }}</span>
-            <span class="text-[10px] text-slate-500 font-normal leading-tight mt-0.5">
-              {{ _('Saves as {caption}-{uuid}.png for ZIP export') }}
-            </span>
-          </div>
+        <label class="flex items-center gap-2 cursor-pointer" title="{{ _('Segments & reconstructs packed lines into a single page') }}">
+          <input type="checkbox" x-model="lineSegmentation" class="{{ check_css }}" />
+          <span>{{ _('Closely written manuscript') }}</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer" title="{{ _('Saves as {caption}-{uuid}.png for ZIP export') }}">
+          <input type="checkbox" x-model="useCaptionNaming" class="{{ check_css }}" />
+          <span>{{ _('Name figures by caption') }}</span>
         </label>
       </div>
     </div>
 
     <!-- Pinned Footer Action Button (Always Visible) -->
-    <div class="border-t border-slate-100 p-2.5 bg-white shrink-0 rounded-b-xl space-y-1.5">
+    <div class="border-t border-slate-100 p-2.5 bg-white shrink-0 rounded-b-xl flex gap-2">
       <button type="button"
-              class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-lg py-1.5 text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              title="{{ _('Preview & Compare Image') }}"
+              class="px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-lg py-2 text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               @click.prevent.stop="openEnhancementPreview(selectedEnhancementProfile)">
         <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"></path>
           <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
         </svg>
-        <span>{{ _('Preview & Compare Image') }}</span>
+        <span>{{ _('Preview') }}</span>
       </button>
 
       <button type="button"
-              class="w-full bg-royalblue hover:bg-blue-600 text-white font-medium rounded-lg py-2 text-xs shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              class="flex-1 bg-royalblue hover:bg-blue-600 text-white font-medium rounded-lg py-2 text-xs shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               @click.prevent.stop="runEnhancedOCR(); enhancedOcrDropdownOpen=false"
               :disabled="isRunningEnhancedOCR">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" x-show="!isRunningEnhancedOCR">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"></path>
         </svg>
-        <span x-text="isRunningEnhancedOCR ? '{{ _("Running Enhanced OCR ...") }}' : '{{ _("Run Enhanced OCR") }}'"></span>
+        <span x-text="isRunningEnhancedOCR ? '{{ _("Running ...") }}' : '{{ _("Run OCR") }}'"></span>
       </button>
     </div>
   </div>
@@ -700,6 +584,11 @@ these components in our help text and documentation.
       <!-- Profile Selector Pills & Options in Header -->
       <div class="flex items-center gap-2 flex-wrap">
         <div class="flex items-center gap-1 bg-slate-200/70 p-1 rounded-xl">
+          <button type="button" @click="enhancementPreviewProfile = 'bleed_through'; loadEnhancementPreview()"
+                  class="px-2.5 py-1 text-xs rounded-lg font-medium transition cursor-pointer"
+                  :class="enhancementPreviewProfile === 'bleed_through' ? 'bg-white text-royalblue shadow-xs font-semibold' : 'text-slate-600 hover:text-slate-900'">
+            {{ _('Show-through') }}
+          </button>
           <button type="button" @click="enhancementPreviewProfile = 'hybrid_binarization'; loadEnhancementPreview()"
                   class="px-2.5 py-1 text-xs rounded-lg font-medium transition cursor-pointer"
                   :class="enhancementPreviewProfile === 'hybrid_binarization' || enhancementPreviewProfile === 'hybrid' ? 'bg-white text-royalblue shadow-xs font-semibold' : 'text-slate-600 hover:text-slate-900'">
