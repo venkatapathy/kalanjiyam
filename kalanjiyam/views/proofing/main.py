@@ -2447,3 +2447,80 @@ def docx_translate_download(docx_id):
 @bp.route("/multi-batch")
 def multi_batch():
     return redirect(url_for("proofing.multi_batch.index"))
+
+
+@bp.route("/<project_slug>/thumbnail")
+def project_thumbnail(project_slug):
+    """Serve a cached first-page thumbnail for a proofing project.
+
+    Generated lazily on first request from the already-rendered first page
+    image so initial listing loads do zero extra work.
+    """
+    import io
+
+    from flask import abort, Response
+    from PIL import Image, ImageOps
+
+    from kalanjiyam.utils.assets import get_page_image_filepath
+    from kalanjiyam.utils.storage import (
+        get_project_org_slug,
+        get_storage,
+        project_thumbnail_key,
+    )
+
+    project_ = q.project(project_slug)
+    if project_ is None:
+        abort(404)
+
+    if not q.user_can_view_proofing_project(current_user, project_):
+        abort(403)
+
+    org_slug = get_project_org_slug(project_)
+    storage = get_storage()
+    thumb_key = project_thumbnail_key(project_slug, org_slug=org_slug)
+
+    if storage.exists(thumb_key):
+        resp = storage.serve(thumb_key, mimetype="image/jpeg")
+        if hasattr(resp, "headers"):
+            resp.headers["Cache-Control"] = "private, max-age=86400"
+        return resp
+
+    session = q.get_session()
+    first_page = (
+        session.query(db.Page)
+        .filter_by(project_id=project_.id)
+        .order_by(db.Page.order.asc())
+        .first()
+    )
+    if first_page is None:
+        abort(404)
+
+    try:
+        src_path = get_page_image_filepath(
+            project_slug, first_page.slug, org_slug=org_slug
+        )
+        if not src_path or not src_path.exists():
+            abort(404)
+
+        with Image.open(src_path) as im:
+            im = ImageOps.exif_transpose(im)
+            if im.mode != "RGB":
+                im = im.convert("RGB")
+            im.thumbnail((360, 480), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=80, optimize=True)
+            thumb_bytes = buf.getvalue()
+    except Exception:
+        abort(404)
+
+    try:
+        storage.save(thumb_key, thumb_bytes)
+    except Exception:
+        # Even if caching fails, still return the generated thumbnail.
+        pass
+
+    return Response(
+        thumb_bytes,
+        mimetype="image/jpeg",
+        headers={"Cache-Control": "private, max-age=86400"},
+    )

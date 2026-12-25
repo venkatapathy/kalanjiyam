@@ -82,6 +82,12 @@ def page_image_key(project_slug: str, page_slug: str, org_slug: str = None) -> s
     return f"projects/{org}/{project_slug}/pages/{page_slug}.jpg"
 
 
+def project_thumbnail_key(project_slug: str, org_slug: str = None) -> str:
+    """Key of a cached first-page thumbnail for a project."""
+    org = resolve_org_slug(project_slug, org_slug)
+    return f"projects/{org}/{project_slug}/thumbnails/1.jpg"
+
+
 def page_master_image_key(
     project_slug: str, page_slug: str, org_slug: str = None
 ) -> str:

@@ -1305,17 +1305,26 @@ def download_as_csv(slug):
     session = q.get_session()
     all_entries: list[dict] = []
 
-    for page_ in project_.pages:
-        # Find the most recently updated chat-structure version track for any user
-        pv = (
-            session.query(db.PageVersion)
-            .filter(
-                db.PageVersion.page_id == page_.id,
-                db.PageVersion.version_key.like("chat-structure:user:%"),
-            )
-            .order_by(db.PageVersion.updated_at.desc())
-            .first()
+    # Fetch every page's structure tracks and their revisions up front, so the
+    # number of queries does not grow with the number of pages.
+    versions = (
+        session.query(db.PageVersion)
+        .join(db.Page, db.PageVersion.page_id == db.Page.id)
+        .options(orm.selectinload(db.PageVersion.revisions))
+        .filter(
+            db.Page.project_id == project_.id,
+            db.PageVersion.version_key.like("chat-structure:user:%"),
         )
+        .order_by(db.PageVersion.updated_at.desc())
+        .all()
+    )
+    # Keep the most recently updated track for each page (any user).
+    latest_by_page = {}
+    for version in versions:
+        latest_by_page.setdefault(version.page_id, version)
+
+    for page_ in project_.pages:
+        pv = latest_by_page.get(page_.id)
         if pv is None or not pv.revisions:
             continue
 
