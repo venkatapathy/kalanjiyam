@@ -2246,6 +2246,7 @@ def _batch_translate_segments(
     """Translate multiple segments in one call, using explicit markers for LLM engines."""
     from kalanjiyam.utils.translation_engine import (
         BharatGenTranslateEngine,
+        IndicTranslateEngine,
         LlmGemmaTranslateEngine,
         TranslationEngineFactory,
     )
@@ -2253,7 +2254,7 @@ def _batch_translate_segments(
     try:
         is_llm = isinstance(
             TranslationEngineFactory.create(engine),
-            (LlmGemmaTranslateEngine, BharatGenTranslateEngine),
+            (LlmGemmaTranslateEngine, BharatGenTranslateEngine, IndicTranslateEngine),
         )
     except Exception:
         is_llm = False

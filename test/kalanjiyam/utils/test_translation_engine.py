@@ -8,6 +8,7 @@ from kalanjiyam.utils.translation_engine import (
     GoogleTranslateEngine,
     OpenAITranslateEngine,
     IndicTransEngine,
+    IndicTranslateEngine,
     BharatGenTranslateEngine,
     GenericTranslationEngine,
     LlmGemmaTranslateEngine,
@@ -101,7 +102,7 @@ class TestTranslationEngineFactory:
     def test_create_indic_translate_engine(self):
         """Test creating indic_translate engine."""
         engine = TranslationEngineFactory.create("indic_translate")
-        assert isinstance(engine, GenericTranslationEngine)
+        assert isinstance(engine, IndicTranslateEngine)
         assert engine.engine_name == "indic_translate"
     
     def test_create_unsupported_engine(self):
@@ -201,32 +202,6 @@ class TestIndicTransEngine:
             assert call_kwargs["json"]["target_language"] == "Tamil"
 
     @patch('httpx.Client')
-    def test_translate_indic_translate_text(self, mock_client_class):
-        """Test Indic-Translate text translation uses bodhan-ai/indic-translate."""
-        mock_client = Mock()
-        mock_client_class.return_value.__enter__.return_value = mock_client
-        mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {"text": "வணக்கம் உலகம்"}
-        mock_client.post.return_value = mock_response
-
-        from flask import Flask
-        app = Flask("test_app")
-        app.config["TRANSLATION_SERVICE_URL"] = "http://localhost:8888"
-
-        with app.app_context():
-            engine = IndicTransEngine("indic_translate")
-            response = engine.translate("Hello world", "en", "ta")
-
-            assert response.translated_text == "வணக்கம் உலகம்"
-            assert response.engine == "indic_translate"
-
-            call_kwargs = mock_client.post.call_args[1]
-            assert call_kwargs["json"]["model_name"] == "bodhan-ai/indic-translate"
-            assert call_kwargs["json"]["source_language"] == "English"
-            assert call_kwargs["json"]["target_language"] == "Tamil"
-
-    @patch('httpx.Client')
     def test_translate_with_api_key(self, mock_client_class):
         """Test text translation sends X-API-Key header when configured."""
         mock_client = Mock()
@@ -282,6 +257,74 @@ class TestIndicTransEngine:
         assert "en" in languages
         assert "sa" in languages
         assert "hi" in languages
+
+
+class TestIndicTranslateEngine:
+    """Test Indic-Translate via chat completions."""
+
+    def _translate(self, response, base_url="http://localhost:8888/v1", **kwargs):
+        from flask import Flask
+
+        app = Flask("test_app")
+        app.config["AI_SERVICE_URL"] = base_url
+        app.config["AI_SERVICE_API_KEY"] = "test-key"
+        # Must not be used: this is a different service.
+        app.config["BHARATGEN_TRANSLATION_API_URL"] = "http://other/v1/chat/completions"
+        with patch("httpx.Client") as client_class, app.app_context():
+            client = client_class.return_value.__enter__.return_value
+            client.post.return_value = response
+            try:
+                result = TranslationEngineFactory.create("indic_translate").translate(
+                    "Hello world", "en", "ta", **kwargs
+                )
+            finally:
+                self.calls = client.post.call_args_list
+        return result
+
+    @pytest.mark.parametrize(
+        "base_url", ["http://localhost:8888", "http://localhost:8888/v1"]
+    )
+    def test_uses_chat_completions(self, base_url):
+        response = Mock(status_code=200)
+        response.json.return_value = {
+            "choices": [{"message": {"content": "வணக்கம் உலகம்"}}]
+        }
+        result = self._translate(response, base_url, glossary="astronomy")
+
+        assert result.translated_text == "வணக்கம் உலகம்"
+        assert result.engine == "indic_translate"
+        assert len(self.calls) == 1
+        args, kwargs = self.calls[0]
+        assert args[0] == "http://localhost:8888/v1/chat/completions"
+        assert kwargs["headers"]["Authorization"] == "Bearer test-key"
+        assert kwargs["json"]["model"] == "indic-translate"
+        user = kwargs["json"]["messages"][-1]["content"]
+        assert "from English to Tamil" in user
+        assert "astronomy" in user
+        assert user.endswith("Hello world")
+
+    def test_missing_model_raises_without_gemma_fallback(self):
+        response = Mock(status_code=404, text="model not found")
+        with pytest.raises(RuntimeError, match="404.*model not found"):
+            self._translate(response)
+        assert len(self.calls) == 1
+
+    def test_empty_choices_raises(self):
+        response = Mock(status_code=200)
+        response.json.return_value = {"choices": []}
+        with pytest.raises(RuntimeError, match="Invalid response"):
+            self._translate(response)
+
+    def test_page_batch_uses_segment_markers(self):
+        from kalanjiyam.views.proofing import page
+
+        reply = Mock(
+            translated_text="[[SEG_0]]\nஒன்று\n[[/SEG_0]]\n\n[[SEG_1]]\nஇரண்டு\n[[/SEG_1]]"
+        )
+        with patch.object(page, "translate_text", return_value=reply) as translate:
+            out = page._batch_translate_segments(["One", "Two"], "en", "ta", "indic_translate")
+        assert out == ["ஒன்று", "இரண்டு"]
+        assert "[[SEG_1]]" in translate.call_args[0][0]
 
 
 class TestBharatGenTranslateEngine:
@@ -655,7 +698,7 @@ class TestTranslationMaskingAndChoices:
         assert engine.engine_name == "indictrans3"
 
         engine2 = TranslationEngineFactory.create("2")
-        assert isinstance(engine2, GenericTranslationEngine)
+        assert isinstance(engine2, IndicTranslateEngine)
         assert engine2.engine_name == "indic_translate"
 
         engine3 = TranslationEngineFactory.create("3")
@@ -675,7 +718,7 @@ class TestTranslationMaskingAndChoices:
         assert isinstance(engine8, LlmGemmaTranslateEngine)
 
         engine10 = TranslationEngineFactory.create("10")
-        assert isinstance(engine10, GenericTranslationEngine)
+        assert isinstance(engine10, IndicTranslateEngine)
         assert engine10.engine_name == "indic_translate"
 
         engine_by_name = TranslationEngineFactory.create("llm_gemma")

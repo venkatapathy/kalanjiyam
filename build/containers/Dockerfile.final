@@ -5,13 +5,17 @@ ENV PYTHONFAULTHANDLER=1 \
     PYTHONUNBUFFERED=1
 WORKDIR /app
 
-# Install Node.js (for frontend build) and uv
+# uv comes from its official image, pinned. The previous `curl ... | sh` install
+# hid download failures: sh exits 0 on empty input, so the build carried on
+# without uv.
+COPY --from=ghcr.io/astral-sh/uv:0.13.1 /uv /usr/local/bin/uv
+
+# Install Node.js (for frontend build)
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && \
-    curl -sL https://deb.nodesource.com/setup_20.x | bash - && \
+    curl -fsSL --retry 5 --retry-all-errors -o /tmp/nodesource.sh https://deb.nodesource.com/setup_20.x && \
+    bash /tmp/nodesource.sh && rm /tmp/nodesource.sh && \
     apt-get install -y --no-install-recommends nodejs && \
-    curl -LsSf https://astral.sh/uv/install.sh | sh && \
     apt-get remove -y curl && rm -rf /var/lib/apt/lists/*
-ENV PATH="/root/.local/bin:$PATH"
 
 ## 2. Python dependencies
 FROM base AS build-py
