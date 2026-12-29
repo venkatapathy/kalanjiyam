@@ -3,18 +3,192 @@
 {% set count = pages_per_project.get(p.id, 0) %}
 {% set progress = progress_per_project.get(p.id, 0) %}
 <div class="group flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 p-3.5 sm:p-4 bg-white hover:bg-slate-50/70 border border-slate-200/90 hover:border-royalblue/40 rounded-2xl shadow-xs hover:shadow-md transition-all relative">
-  <!-- Left Section: Document Icon + Title & Metadata -->
-  <div class="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-    <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-royalblue/10 text-royalblue flex items-center justify-center shrink-0 mt-0.5 sm:mt-0 transition-transform group-hover:scale-105">
-      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
-      </svg>
+  <!-- Left Section: Document Icon & Title (both with lazy hover preview) + Metadata -->
+  <div
+    class="flex items-start sm:items-center gap-3 min-w-0 flex-1 relative"
+    x-data="{
+      open: false,
+      state: 'idle',
+      src: null,
+      hideTimer: null,
+      showTimer: null,
+      posStyle: '',
+      thumbUrl: {{ url_for('proofing.project_thumbnail', project_slug=p.slug)|tojson|forceescape }},
+      getCache() {
+        if (!window.__kalanjiyamThumbCache) window.__kalanjiyamThumbCache = {};
+        return window.__kalanjiyamThumbCache;
+      },
+      updatePosition() {
+        const trigger = this.$refs.trigger;
+        if (!trigger) return;
+        const rect = trigger.getBoundingClientRect();
+        const cardW = 240;
+        const cardH = 300;
+        const gap = 10;
+        let left = rect.right + gap;
+        if (left + cardW > window.innerWidth - 12) {
+          left = Math.max(12, rect.left - cardW - gap);
+        }
+        if (left + cardW > window.innerWidth - 12) {
+          left = Math.max(12, window.innerWidth - cardW - 12);
+        }
+        let top = rect.top - 12;
+        if (top + cardH > window.innerHeight - 12) {
+          top = Math.max(12, window.innerHeight - cardH - 12);
+        }
+        if (top < 12) top = 12;
+        this.posStyle = `left: ${left}px; top: ${top}px;`;
+      },
+      ensureLoaded() {
+        const cache = this.getCache();
+        const cached = cache[this.thumbUrl];
+        if (cached === 'error') {
+          this.state = 'error';
+          return;
+        }
+        if (cached) {
+          this.src = cached;
+          this.state = 'loaded';
+          return;
+        }
+        if (this.state === 'loading' || this.state === 'loaded') return;
+        this.state = 'loading';
+        fetch(this.thumbUrl, { credentials: 'same-origin' })
+          .then((res) => {
+            if (!res.ok) throw new Error('no thumbnail');
+            return res.blob();
+          })
+          .then((blob) => {
+            const objUrl = URL.createObjectURL(blob);
+            cache[this.thumbUrl] = objUrl;
+            this.src = objUrl;
+            this.state = 'loaded';
+          })
+          .catch(() => {
+            cache[this.thumbUrl] = 'error';
+            this.state = 'error';
+          });
+      },
+      scheduleOpen() {
+        clearTimeout(this.hideTimer);
+        clearTimeout(this.showTimer);
+        this.showTimer = setTimeout(() => {
+          this.updatePosition();
+          this.open = true;
+          this.ensureLoaded();
+        }, 150);
+      },
+      openNow() {
+        clearTimeout(this.hideTimer);
+        clearTimeout(this.showTimer);
+        this.updatePosition();
+        this.open = true;
+        this.ensureLoaded();
+      },
+      scheduleClose() {
+        clearTimeout(this.showTimer);
+        clearTimeout(this.hideTimer);
+        this.hideTimer = setTimeout(() => {
+          this.open = false;
+        }, 140);
+      },
+      closeNow() {
+        clearTimeout(this.showTimer);
+        clearTimeout(this.hideTimer);
+        this.open = false;
+      },
+      toggleTouch(e) {
+        if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
+          e.preventDefault();
+          if (this.open) {
+            this.closeNow();
+          } else {
+            this.openNow();
+          }
+        }
+      }
+    }"
+    @mouseenter="scheduleOpen()"
+    @mouseleave="scheduleClose()"
+    @keydown.escape.window="if (open) closeNow()"
+    @click.outside="if (open) closeNow()"
+  >
+    <div class="relative shrink-0 mt-0.5 sm:mt-0">
+      <a
+        x-ref="trigger"
+        href="{{ url_for('proofing.project.summary', slug=p.slug) }}"
+        @focus="openNow()"
+        @blur="scheduleClose()"
+        @click="toggleTouch($event)"
+        class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-royalblue/10 text-royalblue flex items-center justify-center shrink-0 transition-transform group-hover:scale-105 focus:outline-none focus:ring-2 focus:ring-royalblue/40"
+        aria-label="{{ _('Preview and open %(title)s', title=p.display_title) }}"
+        :aria-expanded="open.toString()"
+      >
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+        </svg>
+      </a>
+
+      <!-- Floating First-Page Preview Card -->
+      <div
+        x-show="open"
+        x-cloak
+        :style="posStyle"
+        @mouseenter="clearTimeout(hideTimer)"
+        @mouseleave="scheduleClose()"
+        x-transition:enter="transition ease-out duration-150"
+        x-transition:enter-start="opacity-0 scale-95"
+        x-transition:enter-end="opacity-100 scale-100"
+        x-transition:leave="transition ease-in duration-100"
+        x-transition:leave-start="opacity-100 scale-100"
+        x-transition:leave-end="opacity-0 scale-95"
+        class="fixed z-50 w-60 bg-white rounded-2xl border border-slate-200/90 shadow-2xl p-2.5 pointer-events-auto"
+        role="tooltip"
+      >
+        <div class="flex items-center justify-between mb-1.5 px-0.5">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ _('Preview') }}</span>
+          {% if count %}
+          <span class="text-[10px] font-semibold text-slate-500">{{ ngettext('%(num)d page', '%(num)d pages', count) }}</span>
+          {% endif %}
+        </div>
+
+        <div class="relative w-full h-64 rounded-xl bg-slate-50 border border-slate-100 overflow-hidden flex items-center justify-center">
+          <template x-if="state === 'loading'">
+            <div class="flex flex-col items-center gap-2 text-slate-400">
+              <svg class="animate-spin w-5 h-5 text-royalblue" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+              <span class="text-[11px] font-medium">{{ _('Loading preview…') }}</span>
+            </div>
+          </template>
+
+          <template x-if="state === 'loaded' && src">
+            <img
+              :src="src"
+              alt="{{ _('First page preview of %(title)s', title=p.display_title) }}"
+              class="w-full h-full object-contain bg-white"
+            />
+          </template>
+
+          <template x-if="state === 'error'">
+            <div class="flex flex-col items-center gap-1.5 px-3 text-center text-slate-400">
+              <svg class="w-8 h-8 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+              </svg>
+              <span class="text-[11px] font-medium">{{ _('Preview unavailable') }}</span>
+            </div>
+          </template>
+        </div>
+      </div>
     </div>
 
     <div class="min-w-0 flex-1">
       <!-- Title -->
       <a
         href="{{ url_for('proofing.project.summary', slug=p.slug) }}"
+        @focus="openNow()"
+        @blur="scheduleClose()"
         class="font-bold text-slate-900 group-hover:text-royalblue transition-colors text-sm sm:text-base line-clamp-1 leading-snug"
         title="{{ p.display_title }}"
       >

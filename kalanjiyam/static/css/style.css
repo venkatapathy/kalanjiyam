@@ -1139,6 +1139,27 @@
     to   { background-color: rgb(239 246 255); }
   }
 
+  /* OCR score pills: page, box and line confidence. */
+  .ocr-score {
+    @apply inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[11px] leading-none font-bold border shrink-0 tabular-nums;
+  }
+
+  .ocr-score--low {
+    @apply bg-red-50 text-red-700 border-red-200;
+  }
+
+  .ocr-score--mid {
+    @apply bg-amber-50 text-amber-800 border-amber-200;
+  }
+
+  .ocr-score--high {
+    @apply bg-emerald-50 text-emerald-700 border-emerald-200;
+  }
+
+  .ocr-score--none {
+    @apply bg-slate-50 text-slate-500 border-slate-200;
+  }
+
   .ocr-review-chip {
     @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold
       bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100

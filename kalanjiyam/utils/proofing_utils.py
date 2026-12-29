@@ -175,8 +175,13 @@ def to_plain_text(blobs: list[PageContent]) -> str:
     return "\n\n".join(create_plain_text_block(b) for b in blocks)
 
 
-def to_tei_xml(project_meta: dict[str, str], blobs: list[PageContent]) -> str:
-    """Publish a project as TEI XML."""
+def to_tei_xml(
+    project_meta: dict[str, str], blobs: list[PageContent], *, first_page: int = 1
+) -> str:
+    """Publish a project as TEI XML.
+
+    :param first_page: the page number of the first blob.
+    """
     project_meta.update(
         {
             "xml_id": "TODO",
@@ -190,7 +195,7 @@ def to_tei_xml(project_meta: dict[str, str], blobs: list[PageContent]) -> str:
     buf = [create_tei_header_boilerplate(**project_meta)]
 
     for i, blob in enumerate(blobs):
-        page_number = i + 1
+        page_number = first_page + i
         buf.append(f'<pb n="{page_number}" />')
 
         # <pb> element makes it difficult to work with a stream of blobs,
@@ -218,8 +223,13 @@ def document_to_tei(doc: PageDocument) -> str:
     return doc.to_tei_fragment()
 
 
-def documents_to_tei_xml(project_meta: dict[str, str], pages) -> str:
-    """TEI XML from pages with structured revisions when available."""
+def documents_to_tei_xml(
+    project_meta: dict[str, str], pages, *, first_page: int = 1
+) -> str:
+    """TEI XML from pages with structured revisions when available.
+
+    :param first_page: the page number of the first page in ``pages``.
+    """
     project_meta.update(
         {
             "xml_id": "TODO",
@@ -231,7 +241,7 @@ def documents_to_tei_xml(project_meta: dict[str, str], pages) -> str:
     )
     buf = [create_tei_header_boilerplate(**project_meta)]
     for i, page in enumerate(pages):
-        page_number = i + 1
+        page_number = first_page + i
         buf.append(f'<pb n="{page_number}" />')
         rev = get_main_revision(page)
         if rev:

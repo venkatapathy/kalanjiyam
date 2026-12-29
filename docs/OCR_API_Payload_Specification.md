@@ -201,3 +201,10 @@ paper over it:
 Deriving confidence from vLLM token logprobs would restore the gate for these engines, but
 that is engine-level work well beyond this contract and is explicitly **not** required by
 v2.2.
+
+**Exception: the chat-completions route.** When a server has no `/v1/ocr`, Kalanjiyam calls
+the vision LLM itself through `/v1/chat/completions` and requests `logprobs`. It then scores
+each line as the geometric mean probability of its characters, stores one `words` item per
+line, and derives block, page and `p05` scores from those. These numbers say how sure the
+model was of its output; they are not calibrated against accuracy. If the server does not
+return `logprobs`, every score stays `null`.

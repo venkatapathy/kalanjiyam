@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 
@@ -109,6 +110,7 @@ SUPPORTED_ENGINES = [
     "chandra",
     "tesseract_manuscript",
     "dots_ocr",
+    "patram",
 ]
 
 # OCR service ids (hyphenated) ↔ Kalanjiyam internal ids (underscored).
@@ -129,6 +131,12 @@ SERVICE_ENGINE_ALIASES = {
     "sanskrit_manuscript": "tesseract_manuscript",
     "chandra-ocr": "chandra",
     "chandra_ocr": "chandra",
+    "patram": "patram",
+    "patram-1.5": "patram",
+    "patram_1_5": "patram",
+    "patram1.5-7b": "patram",
+    "patram-1.5-7b": "patram",
+    "bharatgenai/patram1.5-7b": "patram",
 }
 
 ENGINE_MAP = {
@@ -137,6 +145,7 @@ ENGINE_MAP = {
     "3": "chandra",
     "4": "tesseract_manuscript",
     "5": "dots_ocr",
+    "7": "patram",
 }
 
 LEGACY_ENGINE_MAP = {
@@ -157,6 +166,9 @@ REVERSE_ENGINE_MAP["sanskrit-manuscript"] = "4"
 REVERSE_ENGINE_MAP["sanskrit_manuscript"] = "4"
 REVERSE_ENGINE_MAP["dots_ocr"] = "5"
 REVERSE_ENGINE_MAP["dots-ocr"] = "5"
+REVERSE_ENGINE_MAP["patram"] = "7"
+REVERSE_ENGINE_MAP["patram-1.5"] = "7"
+REVERSE_ENGINE_MAP["patram_1_5"] = "7"
 
 
 def normalize_engine(engine: str) -> str:
@@ -188,13 +200,14 @@ ENGINE_LABELS = {
     "chandra": "Chandra",
     "tesseract_manuscript": "Sanskrit Manuscript OCR",
     "dots_ocr": "Dots OCR",
+    "patram": "Patram 1.5",
 }
 
 # Engines that return HTML (not plain text or Markdown)
 HTML_ENGINES = {"chandra"}
 
 # Engines that return Markdown
-MARKDOWN_ENGINES = {"gemma_ocr", "indic_ocr"}
+MARKDOWN_ENGINES = {"gemma_ocr", "indic_ocr", "patram"}
 
 
 def build_engine_choices(
@@ -232,6 +245,32 @@ def post_process(text: str) -> str:
         .replace("”", '"')
         .replace("‘", "'")
         .replace("’", "'")
+    )
+
+
+_MD_TABLE_SEPARATOR_RE = re.compile(r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*")
+
+
+def post_process_keep_tables(text: str) -> str:
+    """Like `post_process`, but leave Markdown table rows (and their pipes) alone.
+
+    A table is a `|---|---|` separator line, the row above it, and the
+    unbroken run of rows containing a pipe below it.
+    """
+    lines = text.split("\n")
+    table_rows: set[int] = set()
+    for i, line in enumerate(lines):
+        if i == 0 or "|" not in line or "|" not in lines[i - 1]:
+            continue
+        if not _MD_TABLE_SEPARATOR_RE.fullmatch(line):
+            continue
+        table_rows.update((i - 1, i))
+        for j in range(i + 1, len(lines)):
+            if "|" not in lines[j]:
+                break
+            table_rows.add(j)
+    return "\n".join(
+        line if i in table_rows else post_process(line) for i, line in enumerate(lines)
     )
 
 

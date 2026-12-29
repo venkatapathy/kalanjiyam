@@ -1,5 +1,6 @@
 /* Bbox-scaled replica canvas for page layout editing. */
 
+import { blockConfidence, formatConfidence } from './confidence.js';
 import { scaleBoxesToImage } from './osd-overlay.js';
 import {
   blockReplicaInnerHtml,
@@ -137,12 +138,11 @@ if (!document.getElementById('ocr-replica-styles')) {
   document.head.appendChild(style);
 }
 
-/* Hover text: "OCR 87% · surya/0.6.1 · edited" */
+/* Hover text: "OCR 87% · surya/0.6.1", or "surya/0.6.1 · edited" */
 export function blockProvenanceLabel(block) {
   const parts = [];
-  if (block.confidence != null) {
-    parts.push(`OCR ${Math.round(block.confidence * 100)}%`);
-  }
+  const confidence = blockConfidence(block);
+  if (confidence != null) parts.push(`OCR ${formatConfidence(confidence)}`);
   if (block.source) {
     parts.push(block.source.model || block.source.engine || '');
   }
@@ -327,7 +327,7 @@ export class ReplicaView {
       ],
       content: content,
       reading_order: (this.document.blocks || []).length + 1,
-      confidence: 1.0,
+      confidence: null,
       manually_edited: true
     };
 
@@ -383,7 +383,7 @@ export class ReplicaView {
           ],
           content: `<img class="max-w-full h-auto rounded-lg" src="${result.url}">`,
           reading_order: (this.document.blocks || []).length + 1,
-          confidence: 1.0,
+          confidence: null,
           manually_edited: true
         };
 
@@ -437,7 +437,7 @@ export class ReplicaView {
       ],
       content: tableHtml,
       reading_order: (this.document.blocks || []).length + 1,
-      confidence: 1.0,
+      confidence: null,
       manually_edited: true
     };
 

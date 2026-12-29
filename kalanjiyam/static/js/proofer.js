@@ -24,12 +24,21 @@ import {
   reclusterDocumentBlocks,
   blocksFromFlowHtml,
 } from './page-document.js';
+import { confidenceBand, formatConfidence, pageConfidence } from './confidence.js';
 import { OsdBboxOverlay, scaleBoxesToImage } from './osd-overlay.js';
 import { ReplicaView } from './replica-view.js';
 import VoiceSession, { isVoiceCaptureSupported } from './voice-session.js';
 import { applyOps, UndoStack, describeOp } from './voice-edit.js';
 
 const CONFIG_KEY = 'proofing-editor';
+
+// Full names, so that Tailwind finds them when it drops unused classes
+const CONFIDENCE_CLASSES = {
+  low: 'ocr-score--low',
+  mid: 'ocr-score--mid',
+  high: 'ocr-score--high',
+  none: 'ocr-score--none',
+};
 
 const LAYOUT_SIDE_BY_SIDE = 'side-by-side';
 const LAYOUT_TOP_AND_BOTTOM = 'top-and-bottom';
@@ -170,6 +179,9 @@ export default () => ({
 
   // Confidence review state
   uncertainCount: 0,
+  pageConf: { score: null, scored: 0, boxes: [] },
+  confidencePanelOpen: false,
+  showConfidence: true,
   _uncertainCursor: -1,
 
   // Conflict Resolver state
@@ -328,6 +340,11 @@ export default () => ({
       name: 'Indic OCR',
       languages: [],
       supportsBilingual: false
+    },
+    '7': {
+      name: 'Patram 1.5',
+      languages: [],
+      supportsBilingual: false
     }
   },
 
@@ -479,7 +496,11 @@ export default () => ({
         "sanskrit-manuscript": "4",
         "dots_ocr": "5",
         "dots-ocr": "5",
+        "patram": "7",
+        "patram-1.5": "7",
+        "patram_1_5": "7",
         "5": "5",
+        "7": "7",
         "12": "5",
         "13": "1",
         "14": "2",
@@ -526,7 +547,11 @@ export default () => ({
         "sanskrit-manuscript": "4",
         "dots_ocr": "5",
         "dots-ocr": "5",
+        "patram": "7",
+        "patram-1.5": "7",
+        "patram_1_5": "7",
         "5": "5",
+        "7": "7",
         "12": "5",
         "13": "1",
         "14": "2",
@@ -858,6 +883,7 @@ export default () => ({
       }
       if (this.imageViewer) {
         this._bboxOverlay = new OsdBboxOverlay(this.imageViewer, {
+          showConfidence: this.showConfidence,
           onBoxClick: ({ block, box }) => {
             const blockId = block ? block.id : (box ? (box.blockId || box.id) : null);
             if (blockId && this._bboxOverlay) {
@@ -888,6 +914,19 @@ export default () => ({
 
   _updateUncertainCount() {
     this.uncertainCount = this._uncertainBlocks().length;
+    this.pageConf = pageConfidence(this.pageDocument);
+  },
+
+  formatConfidence,
+
+  confidenceClass(score) {
+    return CONFIDENCE_CLASSES[confidenceBand(score)];
+  },
+
+  toggleShowConfidence() {
+    this.showConfidence = !this.showConfidence;
+    if (this._bboxOverlay) this._bboxOverlay.setShowConfidence(this.showConfidence);
+    this.saveSettings();
   },
 
   /* Cycle through low-confidence blocks: highlight on the scan and in the
@@ -896,12 +935,16 @@ export default () => ({
     const uncertain = this._uncertainBlocks();
     if (!uncertain.length) return;
     this._uncertainCursor = (this._uncertainCursor + 1) % uncertain.length;
-    const block = uncertain[this._uncertainCursor];
-    if (this._bboxOverlay) this._bboxOverlay.highlightBlockId(block.id);
+    this.jumpToBlock(uncertain[this._uncertainCursor].id);
+  },
+
+  /* Show a block on the scan and in the editor pane. */
+  jumpToBlock(blockId) {
+    if (this._bboxOverlay) this._bboxOverlay.highlightBlockId(blockId);
     if (this.editorMode === 'replica' && this._replicaView) {
-      this._replicaView.focusBlock(block.id);
+      this._replicaView.focusBlock(blockId);
     } else {
-      const el = document.querySelector(`#rich-editor [data-block-id="${block.id}"]`);
+      const el = document.querySelector(`#rich-editor [data-block-id="${blockId}"]`);
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   },
@@ -1180,6 +1223,8 @@ export default () => ({
         this.additionalLanguage = settings.additionalLanguage || '';
         this.useCaptionNaming = typeof settings.useCaptionNaming !== 'undefined' ? Boolean(settings.useCaptionNaming) : this.useCaptionNaming;
         
+        this.showConfidence = settings.showConfidence ?? this.showConfidence;
+
         // Load Translation settings
         this.selectedTranslationEngine = settings.selectedTranslationEngine || this.selectedTranslationEngine;
         this.sourceLanguage = settings.sourceLanguage || this.sourceLanguage;
@@ -1209,6 +1254,7 @@ export default () => ({
       sourceLanguage: this.sourceLanguage,
       targetLanguage: this.targetLanguage,
       voiceLanguage: this.voiceLanguage,
+      showConfidence: this.showConfidence,
     };
     localStorage.setItem(CONFIG_KEY, JSON.stringify(settings));
   },
@@ -1700,6 +1746,7 @@ export default () => ({
       '3': 'chandra',
       '4': 'tesseract_manuscript',
       '5': 'dots_ocr',
+      '7': 'patram',
       // Legacy backwards-compatible numeric mappings
       '6': 'chandra',
       '11': 'tesseract_manuscript',
@@ -1922,7 +1969,11 @@ export default () => ({
       "sanskrit-manuscript": "4",
       "dots_ocr": "5",
       "dots-ocr": "5",
+      "patram": "7",
+      "patram-1.5": "7",
+      "patram_1_5": "7",
       "5": "5",
+      "7": "7",
       "12": "5",
       // Legacy numeric lookups mapped to new numbers
       "13": "1",

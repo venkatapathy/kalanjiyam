@@ -1,5 +1,7 @@
 /* PageDocument client utilities for OCR replica editing. */
 
+import { blockConfidence } from './confidence.js';
+
 export function normalizeUnicodeText(text) {
   if (text == null || text === '') return '';
   let value = String(text);
@@ -496,7 +498,7 @@ export function boxesFromDocumentBlocks(blocks) {
         text: block.content || '',
         blockId: block.id,
         blockType: block.type || 'paragraph',
-        confidence: block.confidence ?? null,
+        confidence: blockConfidence(block),
         manuallyEdited: !!block.manually_edited,
       };
     })
