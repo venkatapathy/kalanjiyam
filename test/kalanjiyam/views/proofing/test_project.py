@@ -198,6 +198,90 @@ def test_download_as_xml__bad_project(client):
     assert resp.status_code == 404
 
 
+@pytest.fixture
+def three_page_project(flask_app):
+    from kalanjiyam import database as db
+
+    session = q.get_session()
+    base = q.project("test-project")
+    project = Project(
+        slug="range-project",
+        display_title="Range Project",
+        board_id=base.board_id,
+        is_publicly_viewable=True,
+    )
+    session.add(project)
+    session.flush()
+    for n in (1, 2, 3):
+        session.add(
+            db.Page(
+                project_id=project.id,
+                slug=f"p{n}",
+                order=n,
+                status_id=base.pages[0].status_id,
+            )
+        )
+    session.commit()
+    yield project
+    # Requests close the session, so load the project afresh before deleting it.
+    session = q.get_session()
+    session.delete(q.project("range-project"))
+    session.commit()
+
+
+def test_download__has_page_range_input(client):
+    resp = client.get("/proofing/test-project/download/")
+    assert 'id="page-range"' in resp.text
+    assert "e.g. 1 - 22" in resp.text
+
+
+@pytest.mark.parametrize(
+    "query,slugs",
+    [
+        ("", ["p1", "p2", "p3"]),
+        ("?pages=1-2", ["p1", "p2"]),
+        ("?pages=2+-+3", ["p2", "p3"]),
+        ("?pages=3", ["p3"]),
+    ],
+)
+def test_download__page_range(client, three_page_project, query, slugs):
+    resp = client.get(f"/proofing/range-project/download/json{query}")
+    assert resp.status_code == 200
+    assert [p["slug"] for p in resp.json["pages"]] == slugs
+
+
+def test_download__page_range_filename(client, three_page_project):
+    resp = client.get("/proofing/range-project/download/json?pages=1-2")
+    disposition = resp.headers["Content-Disposition"]
+    assert "range-project-pages-1-2-documents.json" in disposition
+
+
+def test_download_as_xml__page_range_keeps_page_numbers(client, three_page_project):
+    resp = client.get("/proofing/range-project/download/xml?pages=2-3")
+    assert '<pb n="1" />' not in resp.text
+    assert '<pb n="2" />' in resp.text
+    assert '<pb n="3" />' in resp.text
+
+
+@pytest.mark.parametrize("fmt", ["text", "xml", "json", "html", "docx", "pdf"])
+def test_download__invalid_page_range(client, fmt):
+    resp = client.get(f"/proofing/test-project/download/{fmt}?pages=1-99")
+    assert resp.status_code == 400
+
+
+@pytest.mark.parametrize("fmt", ["text", "xml", "json", "html", "docx", "pdf"])
+def test_download__valid_page_range(client, fmt):
+    resp = client.get(f"/proofing/test-project/download/{fmt}?pages=1-1")
+    assert resp.status_code == 200
+
+
+def test_download_as_csv__ignores_page_range(client):
+    url = "/proofing/test-project/download/csv"
+    assert (
+        client.get(f"{url}?pages=1-99").status_code == client.get(url).status_code != 400
+    )
+
+
 def test_stats(moderator_client, rama_client, client):
     resp = moderator_client.get("/proofing/test-project/stats")
     assert resp.status_code == 200

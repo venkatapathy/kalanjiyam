@@ -104,8 +104,33 @@
     </div>
   </div>
 
+  {# Section 1: page document formats, which support a page range #}
+  <section x-data="pageRangeExport()" aria-labelledby="page-documents-heading"
+           class="bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-slate-200 mb-4">
+    <h2 id="page-documents-heading" class="text-sm sm:text-base font-bold text-slate-900 leading-snug">{{ _('Page documents') }}</h2>
+    <p class="text-xs text-slate-500 font-medium mb-4">{{ _('Download all pages, or only the pages you choose.') }}</p>
+
+    <label for="page-range" class="block text-sm font-bold text-slate-900">
+      {{ _('Page range') }}
+      <span class="text-xs font-medium text-slate-500">({{ _('optional') }})</span>
+    </label>
+    <div class="flex flex-wrap items-center gap-3 mt-2">
+      <input type="text" id="page-range" x-ref="pageRange" x-model="pageRange"
+             placeholder="{{ _('e.g. 1 - 22') }}" autocomplete="off"
+             aria-describedby="page-range-help page-range-status"
+             :aria-invalid="rangeInvalid"
+             :class="rangeInvalid ? 'border-rose-300' : 'border-slate-300'"
+             class="w-40 px-3 py-1.5 rounded-lg border text-sm text-slate-900">
+      <span id="page-range-status" role="status" class="text-xs font-semibold"
+            :class="rangeInvalid ? 'text-rose-700' : 'text-slate-700'"
+            x-text="rangeStatus"></span>
+    </div>
+    <p id="page-range-help" class="text-xs text-slate-500 mt-2">
+      {{ _('Page 1 is the first page of the document. For example, enter 1 - 22 to download only the first 22 pages. Leave blank to download all pages.') }}
+    </p>
+
   <!-- High-Density Export Cards Grid (2-Column Responsive Layout) -->
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 mt-4" @click.capture="guardRange($event)">
     
     {# 1. Microsoft Word (DOCX) #}
     <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs hover:border-royalblue/50 hover:shadow-sm transition-all flex items-center justify-between gap-3">
@@ -123,7 +148,7 @@
           </p>
         </div>
       </div>
-      <a href="{{ url_for('proofing.project.download_as_docx', slug=project.slug) }}"
+      <a href="{{ url_for('proofing.project.download_as_docx', slug=project.slug) }}" :href="withRange($el.dataset.url)" data-url="{{ url_for('proofing.project.download_as_docx', slug=project.slug) }}"
          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-royalblue hover:bg-blue-700 text-white font-semibold text-xs transition-colors shadow-xs shrink-0">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
@@ -148,7 +173,7 @@
           </p>
         </div>
       </div>
-      <a href="{{ url_for('proofing.project.download_as_html', slug=project.slug) }}"
+      <a href="{{ url_for('proofing.project.download_as_html', slug=project.slug) }}" :href="withRange($el.dataset.url)" data-url="{{ url_for('proofing.project.download_as_html', slug=project.slug) }}"
          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors shadow-xs shrink-0">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
@@ -174,7 +199,7 @@
           </p>
         </div>
       </div>
-      <a href="{{ url_for('proofing.project.download_as_pdf', slug=project.slug) }}"
+      <a href="{{ url_for('proofing.project.download_as_pdf', slug=project.slug) }}" :href="withRange($el.dataset.url)" data-url="{{ url_for('proofing.project.download_as_pdf', slug=project.slug) }}"
          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs transition-colors shadow-xs shrink-0">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
@@ -200,7 +225,7 @@
           </p>
         </div>
       </div>
-      <a href="{{ url_for('proofing.project.download_as_text', slug=project.slug) }}"
+      <a href="{{ url_for('proofing.project.download_as_text', slug=project.slug) }}" :href="withRange($el.dataset.url)" data-url="{{ url_for('proofing.project.download_as_text', slug=project.slug) }}"
          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs transition-colors shadow-xs shrink-0">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
@@ -225,7 +250,7 @@
           </p>
         </div>
       </div>
-      <a href="{{ url_for('proofing.project.download_as_xml', slug=project.slug) }}"
+      <a href="{{ url_for('proofing.project.download_as_xml', slug=project.slug) }}" :href="withRange($el.dataset.url)" data-url="{{ url_for('proofing.project.download_as_xml', slug=project.slug) }}"
          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition-colors shadow-xs shrink-0">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
@@ -250,7 +275,7 @@
           </p>
         </div>
       </div>
-      <a href="{{ url_for('proofing.project.download_as_json', slug=project.slug) }}"
+      <a href="{{ url_for('proofing.project.download_as_json', slug=project.slug) }}" :href="withRange($el.dataset.url)" data-url="{{ url_for('proofing.project.download_as_json', slug=project.slug) }}"
          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition-colors shadow-xs shrink-0">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
@@ -259,6 +284,16 @@
       </a>
     </div>
 
+  </div>{# /grid #}
+  </section>
+
+  {# Section 2: exports that always cover the whole document #}
+  <section aria-labelledby="whole-document-heading"
+           class="bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-slate-200 mb-4">
+    <h2 id="whole-document-heading" class="text-sm sm:text-base font-bold text-slate-900 leading-snug">{{ _('Whole document data') }}</h2>
+    <p class="text-xs text-slate-500 font-medium mb-4">{{ _('Always covers the whole document. The page range does not apply here.') }}</p>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
     {# 7. Structure CSV/Excel with optional AI extraction modal #}
     <div x-data="structureExport()"
          class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs hover:border-teal-500/50 hover:shadow-sm transition-all flex items-center justify-between gap-3">
@@ -408,8 +443,53 @@
     </div>{# /x-data structureExport #}
 
   </div>{# /grid #}
+  </section>
 
   <script>
+  function pageRangeExport() {
+    const totalPages = {{ project.pages|length }};
+    const messages = {
+      all: {{ _('All pages will be downloaded.') | tojson }},
+      single: {{ _('Only page {start} will be downloaded.') | tojson }},
+      range: {{ _('Pages {start} to {end} will be downloaded.') | tojson }},
+      invalid: {{ _('Enter a range between 1 and {total}, such as 1 - {total}.') | tojson }},
+    };
+
+    return {
+      pageRange: '',
+
+      // Mirrors `parse_page_range` on the server. Returns null if invalid.
+      get rangeBounds() {
+        const match = this.pageRange.trim().match(/^([0-9]{1,9})(?:\s*[-–—]\s*([0-9]{1,9}))?$/);
+        if (!match) return null;
+        const start = Number(match[1]);
+        const end = Number(match[2] ?? match[1]);
+        return start >= 1 && start <= end && end <= totalPages ? { start, end } : null;
+      },
+      get rangeInvalid() {
+        return this.pageRange.trim() !== '' && !this.rangeBounds;
+      },
+      get rangeStatus() {
+        if (this.pageRange.trim() === '') return messages.all;
+        const bounds = this.rangeBounds;
+        if (!bounds) return messages.invalid.replaceAll('{total}', totalPages);
+        const message = bounds.start === bounds.end ? messages.single : messages.range;
+        return message.replace('{start}', bounds.start).replace('{end}', bounds.end);
+      },
+      withRange(url) {
+        const bounds = this.rangeBounds;
+        return bounds ? `${url}?pages=${bounds.start}-${bounds.end}` : url;
+      },
+      // Block downloads while the range is invalid and send the user back to it.
+      guardRange(event) {
+        if (!this.rangeInvalid || !event.target.closest('a, button')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.$refs.pageRange.focus();
+      },
+    };
+  }
+
   function structureExport() {
     const startUrl = {{ url_for('proofing.project.extract_structure_start', slug=project.slug) | tojson }};
     const statusBase = {{ url_for('proofing.project.extract_structure_status', slug=project.slug, task_id='TASK_ID') | tojson }};

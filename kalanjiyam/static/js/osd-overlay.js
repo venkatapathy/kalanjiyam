@@ -1,6 +1,9 @@
 /* OpenSeadragon bounding-box overlay for OCR editing. */
 
 import { findBlockForBbox } from './page-document.js';
+import { confidenceBand, formatConfidence } from './confidence.js';
+
+const BADGE_COLORS = { low: '#dc2626', mid: '#b45309', high: '#047857' };
 
 function parseCoord(value) {
   const n = parseFloat(value);
@@ -53,6 +56,7 @@ export class OsdBboxOverlay {
     this.onBoxClick = options.onBoxClick || (() => {});
     this.boxes = [];
     this.highlightedId = null;
+    this.showConfidence = options.showConfidence ?? true;
     this._blocks = [];
     this._svg = null;
     this._group = null;
@@ -105,6 +109,11 @@ export class OsdBboxOverlay {
     this._redraw();
   }
 
+  setShowConfidence(show) {
+    this.showConfidence = show;
+    this._redraw();
+  }
+
   highlightBlockId(blockId) {
     this.highlightedId = blockId;
     this._redraw();
@@ -139,6 +148,7 @@ export class OsdBboxOverlay {
     this._group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     this._svg.appendChild(this._group);
 
+    const badges = [];
     const scaled = this._scaledBoxes();
     scaled.forEach((box) => {
       const rect = this._boxToViewerRect(box);
@@ -234,7 +244,43 @@ export class OsdBboxOverlay {
       });
 
       this._group.appendChild(el);
+      if (this.showConfidence && box.confidence != null && !box.manuallyEdited) {
+        badges.push(this._confidenceBadge(box.confidence, rect));
+      }
     });
+    // Drawn last so that neighbouring boxes never cover a badge
+    badges.forEach((badge) => this._group.appendChild(badge));
+  }
+
+  /* "87%" in the top-right corner of a box. */
+  _confidenceBadge(confidence, rect) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const label = formatConfidence(confidence);
+    const width = label.length * 6.5 + 6;
+    const x = rect.x + rect.width - width;
+    const badge = document.createElementNS(NS, 'g');
+    badge.setAttribute('class', 'ocr-conf-badge');
+    badge.style.pointerEvents = 'none';
+
+    const background = document.createElementNS(NS, 'rect');
+    background.setAttribute('x', x);
+    background.setAttribute('y', rect.y);
+    background.setAttribute('width', width);
+    background.setAttribute('height', 14);
+    background.setAttribute('rx', 3);
+    background.setAttribute('fill', BADGE_COLORS[confidenceBand(confidence)]);
+
+    const text = document.createElementNS(NS, 'text');
+    text.setAttribute('x', x + width / 2);
+    text.setAttribute('y', rect.y + 10.5);
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('font-size', '10');
+    text.setAttribute('font-weight', '700');
+    text.setAttribute('fill', '#ffffff');
+    text.textContent = label;
+
+    badge.append(background, text);
+    return badge;
   }
 
   setBlocksForMatching(blocks) {

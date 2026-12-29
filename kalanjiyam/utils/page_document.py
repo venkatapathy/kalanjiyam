@@ -8,7 +8,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from kalanjiyam.utils.ocr_types import OcrResponse, post_process
+from kalanjiyam.utils.ocr_types import OcrResponse, post_process, post_process_keep_tables
 from kalanjiyam.utils.text_utils import normalize_unicode_text
 
 BLOCK_TYPES = frozenset({
@@ -17,6 +17,8 @@ BLOCK_TYPES = frozenset({
     "running-header", "page-number", "column-header",
     "equation", "list_item",
 })
+
+_HTML_TABLE_RE = re.compile(r"<(?:table|tr|td|th)\b", re.IGNORECASE)
 
 # Types the UI skips in flow mode
 DECORATIVE_BLOCK_TYPES = frozenset({"running-header", "page-number", "figure"})
@@ -222,7 +224,9 @@ class PageDocument:
         if blocks_data:
             blocks = [Block.from_dict(b) for b in blocks_data]
             for i, block in enumerate(blocks):
-                block.content = post_process(block.content)
+                # Pipes delimit cells in plain-text tables, but are dandas in HTML ones
+                if block.type != "table" or _HTML_TABLE_RE.search(block.content):
+                    block.content = post_process(block.content)
                 if not block.reading_order:
                     block.reading_order = i + 1
             blocks.sort(key=lambda b: b.reading_order)
@@ -252,7 +256,7 @@ class PageDocument:
                     id=_new_block_id(),
                     type="paragraph",
                     bbox=[0, 0, 0, 0],
-                    content=post_process(ocr.text_content.strip()),
+                    content=post_process_keep_tables(ocr.text_content.strip()),
                     reading_order=1,
                 )
             ]
@@ -672,7 +676,7 @@ def _plain_text_to_html_table(text: str) -> str:
             cells = [c.strip() for c in line.split("\t")]
         else:
             cells = [line]
-        if cells and not all(c.replace("-", "").strip() == "" for c in cells):
+        if cells and not all(c.replace("-", "").replace(":", "").strip() == "" for c in cells):
             rows.append(cells)
     if not rows:
         return html.escape(text).replace("\n", "<br>")

@@ -1,5 +1,6 @@
 """Tests for OCR remote client and runner."""
 
+import pytest
 from unittest.mock import MagicMock, patch
 
 
@@ -187,6 +188,8 @@ def test_engine_aliases_map_service_ids():
     assert normalize_service_engine("bodhan-ocr") == "indic_ocr"
     assert normalize_service_engine("bodhan") == "indic_ocr"
     assert normalize_service_engine("chandra") == "chandra"
+    assert normalize_service_engine("patram") == "patram"
+    assert normalize_service_engine("patram-1.5") == "patram"
     assert normalize_service_engine("sanskrit-manuscript") == "tesseract_manuscript"
     assert normalize_service_engine("sanskrit_manuscript") == "tesseract_manuscript"
     assert engine_for_service("gemma_ocr") == "gemma-ocr"
@@ -194,14 +197,18 @@ def test_engine_aliases_map_service_ids():
     assert engine_for_service("chandra") == "chandra-ocr"
     assert engine_for_service("tesseract_manuscript") == "sanskrit-manuscript"
     assert engine_for_service("dots_ocr") == "dots-ocr"
+    assert engine_for_service("patram") == "patram"
     assert normalize_engine("1") == "gemma_ocr"
     assert normalize_engine("2") == "indic_ocr"
     assert normalize_engine("3") == "chandra"
     assert normalize_engine("4") == "tesseract_manuscript"
     assert normalize_engine("5") == "dots_ocr"
+    assert normalize_engine("7") == "patram"
     assert normalize_engine("12") == "dots_ocr"
     assert normalize_engine("dots_ocr") == "dots_ocr"
     assert normalize_engine("dots-ocr") == "dots_ocr"
+    assert normalize_engine("patram") == "patram"
+    assert normalize_engine("patram-1.5") == "patram"
     assert normalize_engine("13") == "gemma_ocr"
     assert normalize_engine("14") == "indic_ocr"
     assert ENGINE_MAP["1"] == "gemma_ocr"
@@ -209,9 +216,10 @@ def test_engine_aliases_map_service_ids():
     assert ENGINE_MAP["3"] == "chandra"
     assert ENGINE_MAP["4"] == "tesseract_manuscript"
     assert ENGINE_MAP["5"] == "dots_ocr"
+    assert ENGINE_MAP["7"] == "patram"
 
     choices = build_engine_choices(
-        ["chandra", "gemma-ocr", "indic-ocr", "sanskrit-manuscript", "dots-ocr"],
+        ["chandra", "gemma-ocr", "indic-ocr", "sanskrit-manuscript", "dots-ocr", "patram"],
         is_super_admin=True,
     )
     labels = {c["label"] for c in choices}
@@ -220,14 +228,17 @@ def test_engine_aliases_map_service_ids():
     assert "Indic OCR" in labels
     assert "Sanskrit Manuscript OCR" in labels
     assert "Dots OCR" in labels
+    assert "Patram 1.5" in labels
 
     # For regular users, verify stable numeric values
     reg_choices = build_engine_choices(
-        ["dots-ocr"],
+        ["dots-ocr", "patram"],
         is_super_admin=False,
     )
     assert reg_choices[0]["value"] == "5"
     assert reg_choices[0]["label"] == "OCR 5"
+    assert reg_choices[1]["value"] == "7"
+    assert reg_choices[1]["label"] == "OCR 7"
 
 
 def test_run_ocr_remote_parses_v2_contract_fields(flask_app, tmp_path):
@@ -753,6 +764,219 @@ def test_run_ocr_remote_gemma_404_falls_back_to_gemma_4_31b(flask_app, tmp_path)
         assert client.post.call_args_list[2][1]["json"]["model"] == "gemma-4-31b"
 
 
+def test_run_ocr_remote_patram_normalized_xy_bboxes_and_figures(flask_app, tmp_path):
+    """Patram JSON layout output ([xmin, ymin, xmax, ymax] in 0-1) scales to pixel blocks, tables, and figures."""
+    from PIL import Image
+
+    img = tmp_path / "bill.jpg"
+    Image.new("RGB", (1000, 2000), color="white").save(img)
+
+    with flask_app.app_context():
+        flask_app.config.update(
+            OCR_SERVICE_URL="http://10.195.100.51:8000/v1",
+            OCR_SERVICE_API_KEY="",
+            OCR_SERVICE_TIMEOUT=30,
+        )
+
+        mock_ocr_resp = MagicMock()
+        mock_ocr_resp.status_code = 404
+        mock_ocr_resp.text = "Not Found"
+
+        patram_json = (
+            '```json\n[\n'
+            '  {"type": "figure", "bbox": [0.75, 0.08, 0.92, 0.25], "text": ""},\n'
+            '  {"type": "heading", "bbox": [0.35, 0.26, 0.65, 0.32], "text": "Your Electricity Bill"},\n'
+            '  {"type": "table", "bbox": [0.08, 0.35, 0.92, 0.45], "text": "| Item | Amount |\\n| :--- | ---: |\\n| Total | 4842 |"}\n'
+            ']\n```'
+        )
+
+        mock_chat_resp = MagicMock()
+        mock_chat_resp.status_code = 200
+        mock_chat_resp.json.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": patram_json}}]
+        }
+
+        with patch("kalanjiyam.utils.ocr_client.httpx.Client") as client_cls:
+            client = client_cls.return_value.__enter__.return_value
+            client.post.side_effect = [mock_ocr_resp, mock_chat_resp]
+
+            from kalanjiyam.utils.ocr_client import run_ocr_remote
+
+            res = run_ocr_remote(img, "patram", "en")
+            chat_payload = client.post.call_args_list[1][1]["json"]
+            assert chat_payload["model"] == "patram"
+
+        assert res.engine == "patram"
+        assert res.content_format == "blocks"
+        assert res.blocks is not None
+        assert len(res.blocks) == 3
+
+        assert res.blocks[0]["type"] == "figure"
+        assert res.blocks[0]["bbox"] == [750, 160, 920, 500]
+        assert res.blocks[0]["content"] == ""
+
+        assert res.blocks[1]["type"] == "heading"
+        assert res.blocks[1]["bbox"] == [350, 520, 650, 640]
+        assert res.blocks[1]["content"] == "Your Electricity Bill"
+
+        assert res.blocks[2]["type"] == "table"
+        assert res.blocks[2]["bbox"] == [80, 700, 920, 900]
+
+        from kalanjiyam.utils.page_document import PageDocument
+
+        doc = PageDocument.from_ocr_response(res)
+        replica_html = doc.to_html(replica=True)
+        assert ":---" not in replica_html
+        assert "<td>Item</td>" in replica_html
+        assert "<td>4842</td>" in replica_html
 
 
+def _fake_response(status_code, payload=None, text=""):
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.text = text
+    resp.json.return_value = payload
+    return resp
 
+
+def _fake_chat(content):
+    return _fake_response(200, {"choices": [{"message": {"content": content}}]})
+
+
+def _run_patram(flask_app, tmp_path, posts, gets=(), engine="patram"):
+    """Run OCR on a 1000x2000 page against canned responses."""
+    from PIL import Image
+
+    from kalanjiyam.utils.ocr_client import run_ocr_remote
+
+    img = tmp_path / "page.jpg"
+    Image.new("RGB", (1000, 2000), color="white").save(img)
+    targets = [("http://ocr.test/v1", "")]
+    with (
+        patch("kalanjiyam.utils.ocr_client._get_ocr_service_targets", return_value=targets),
+        patch("kalanjiyam.utils.ocr_client.httpx.Client") as client_cls,
+    ):
+        client = client_cls.return_value.__enter__.return_value
+        client.post.side_effect = list(posts)
+        client.get.side_effect = list(gets)
+        return run_ocr_remote(img, engine, "en"), client
+
+
+_PATRAM_TABLE_JSON = (
+    '[{"type":"table","bbox":[100,200,900,300],"text":"| A | B |\\n|---|---|\\n| 1 | 2 |"}]'
+)
+
+
+def test_patram_scales_0_1000_x_first_boxes(flask_app, tmp_path):
+    with flask_app.app_context():
+        res, _ = _run_patram(
+            flask_app, tmp_path, [_fake_response(404), _fake_chat(_PATRAM_TABLE_JSON)]
+        )
+    assert res.blocks[0]["bbox"] == [100, 400, 900, 600]
+    assert res.text_content == "| A | B |\n|---|---|\n| 1 | 2 |"
+
+
+def test_patram_multipart_json_text_is_x_first(flask_app, tmp_path):
+    with flask_app.app_context():
+        res, _ = _run_patram(
+            flask_app, tmp_path, [_fake_response(200, {"text": _PATRAM_TABLE_JSON})]
+        )
+    assert res.blocks[0]["bbox"] == [100, 400, 900, 600]
+
+
+def test_patram_retries_with_model_id_served_by_gateway(flask_app, tmp_path):
+    full_id = "bharatgenai/patram1.5-7b"
+    missing = _fake_response(404, {"error": {"message": "The model `patram` does not exist."}})
+    with flask_app.app_context():
+        res, client = _run_patram(
+            flask_app,
+            tmp_path,
+            [_fake_response(404), missing, _fake_chat(_PATRAM_TABLE_JSON)],
+            gets=[_fake_response(200, {"data": [{"id": "gemma-4"}, {"id": full_id}]})],
+        )
+    first, retry = (call[1]["json"] for call in client.post.call_args_list[1:])
+    assert first["model"] == "patram"
+    assert retry["model"] == full_id
+    assert retry["messages"] == first["messages"]
+    assert res.engine == "patram"
+    assert res.model["name"] == full_id
+
+
+def test_patram_404_raises_when_gateway_does_not_serve_it(flask_app, tmp_path):
+    missing = _fake_response(404, {"error": {"message": "The model `patram` does not exist."}})
+    with flask_app.app_context(), pytest.raises(RuntimeError, match="does not exist"):
+        _run_patram(
+            flask_app,
+            tmp_path,
+            [_fake_response(404), missing],
+            gets=[_fake_response(200, {"data": [{"id": "gemma-4"}]})],
+        )
+
+
+def test_patram_uses_cached_model_id(monkeypatch):
+    import time
+
+    from kalanjiyam.utils import ocr_client
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST")
+    monkeypatch.setattr(ocr_client, "_RESOLVED_PATRAM_MODEL", {})
+    monkeypatch.setattr(
+        ocr_client,
+        "_AVAILABLE_MODELS_CACHE",
+        {"http://ocr.test": (time.monotonic(), ["gemma-4", "patram-1.5-7b"])},
+    )
+    assert ocr_client._resolve_patram_model("http://ocr.test") == "patram-1.5-7b"
+    assert ocr_client._resolve_patram_model("http://other.test") == "patram"
+
+
+def test_patram_fenced_json_without_boxes_is_unpacked(flask_app, tmp_path):
+    fenced = '```json\n[{"type":"paragraph","text":"Hello"}]\n```'
+    with flask_app.app_context():
+        res, _ = _run_patram(flask_app, tmp_path, [_fake_response(404), _fake_chat(fenced)])
+    assert res.blocks is None
+    assert res.text_content == "Hello"
+
+
+def test_patram_markdown_reply_keeps_table_pipes(flask_app, tmp_path):
+    from kalanjiyam.utils.page_document import PageDocument
+
+    reply = "रामः | सीता ||\n\n| A | B |\n| :--- | ---: |\n| 1 | 2 |\n\nअन्तः |"
+    expected = "रामः । सीता ॥\n\n| A | B |\n| :--- | ---: |\n| 1 | 2 |\n\nअन्तः ।"
+    with flask_app.app_context():
+        res, _ = _run_patram(flask_app, tmp_path, [_fake_response(404), _fake_chat(reply)])
+    assert res.text_content == expected
+    assert PageDocument.from_ocr_response(res).blocks[0].content == expected
+
+
+def test_html_table_blocks_still_get_dandas(flask_app, tmp_path):
+    from kalanjiyam.utils.page_document import PageDocument
+
+    block = {
+        "id": "b1",
+        "type": "table",
+        "bbox": [1, 1, 9, 9],
+        "content": "<table><tr><td>रामः | सीता ||</td></tr></table>",
+    }
+    with flask_app.app_context():
+        res, _ = _run_patram(
+            flask_app,
+            tmp_path,
+            [_fake_response(200, {"contract_version": "2.2", "blocks": [block]})],
+            engine="dots_ocr",
+        )
+    content = PageDocument.from_ocr_response(res).blocks[0].content
+    assert content == "<table><tr><td>रामः । सीता ॥</td></tr></table>"
+
+
+def test_chat_ocr_retries_without_logprobs_when_unsupported(flask_app, tmp_path):
+    unsupported = _fake_response(400, {"error": {"message": "bad"}}, text="logprobs not supported")
+    with flask_app.app_context():
+        res, client = _run_patram(
+            flask_app,
+            tmp_path,
+            [_fake_response(404), unsupported, _fake_chat(_PATRAM_TABLE_JSON)],
+        )
+    assert "logprobs" not in client.post.call_args_list[2][1]["json"]
+    assert res.page_confidence is None
+    assert res.p05 is None
+    assert res.blocks[0]["confidence"] is None

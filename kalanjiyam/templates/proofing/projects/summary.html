@@ -14,6 +14,9 @@
 </style>
 {% endblock %}
 
+{# Rounds down like formatConfidence() in confidence.js #}
+{% macro ocr_score(score) %}<span class="ocr-score {{ 'ocr-score--low' if score < 0.5 else 'ocr-score--mid' if score < 0.75 else 'ocr-score--high' }}">{{ (score * 100 + 1e-9)|int }}%</span>{% endmacro %}
+
 {% block title %}{{ project.display_title }} | Kalanjiyam{% endblock %}
 
 {% block hero %}
@@ -126,10 +129,12 @@
                       {% set url = url_for('proofing.page.edit', project_slug=project.slug, page_slug=p.slug) %}
                       {% set issues = page_issues_map.get(loop.index, []) if page_issues_map else [] %}
                       {% set has_issues = issues|length > 0 %}
+                      {% set score = ocr_confidence.pages.get(p.id) %}
                       <a href="{{ url }}"
-                         class="relative flex items-center justify-center h-10 rounded-xl font-bold text-xs transition-all hover:scale-105 shadow-sm border border-black/5 hover:shadow-md {{ colors }}"
-                         title="{{ page_title }} ({{ p.status.name }}){% if has_issues %} - {{ _('Issues:') }} {{ issues|join(', ') }}{% endif %}">
+                         class="relative flex flex-col items-center justify-center gap-0.5 {{ 'h-12' if ocr_confidence.scored else 'h-10' }} rounded-xl font-bold text-xs transition-all hover:scale-105 shadow-sm border border-black/5 hover:shadow-md {{ colors }}"
+                         title="{{ page_title }} ({{ p.status.name }}){% if has_issues %} - {{ _('Issues:') }} {{ issues|join(', ') }}{% endif %}{% if score is not none %} - {{ _('OCR confidence:') }} {{ (score * 100 + 1e-9)|int }}%{% endif %}">
                          <span>{{ page_title }}</span>
+                         {% if score is not none %}{{ ocr_score(score) }}{% endif %}
                          {% if has_issues %}
                            <span class="absolute -top-1 -right-1 flex h-3 w-3" title="{{ _('Issues:') }} {{ issues|join(', ') }}">
                              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
@@ -201,6 +206,20 @@
                         </div>
                     </div>
                     {% endif %}
+                    <div class="flex justify-between items-center py-1.5 border-b border-slate-100"
+                         title="{{ _('How sure the OCR model was of its text, averaged over the pages that have a score. This is not a measured accuracy.') }}">
+                        <span class="text-slate-500 font-medium uppercase tracking-wider text-[11px]">{{ _('OCR confidence') }}</span>
+                        <span class="flex flex-col items-end gap-1 text-right">
+                          {% if ocr_confidence.scored %}
+                            {{ ocr_score(ocr_confidence.average) }}
+                            {% if ocr_confidence.scored < ocr_confidence.total %}
+                            <span class="text-slate-500 text-[11px]">{{ _('%(scored)s of %(total)s pages', scored=ocr_confidence.scored, total=ocr_confidence.total) }}</span>
+                            {% endif %}
+                          {% else %}
+                            <span class="text-slate-500">{{ _('No scores yet') }}</span>
+                          {% endif %}
+                        </span>
+                    </div>
                     <div class="flex justify-between items-center py-1.5">
                         <span class="text-slate-500 font-medium uppercase tracking-wider text-[11px]">{{ _('Pages') }}</span>
                         <span class="font-bold text-royalblue text-right">{{ project.pages|length }}</span>

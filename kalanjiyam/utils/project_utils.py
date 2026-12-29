@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import dataclass
 
 
@@ -53,6 +54,30 @@ def parse_page_number_spec(numbers: str) -> list[Rule]:
 
     rules = sorted(rules, key=lambda x: x.start)
     return rules
+
+
+def parse_page_range(spec: str | None, num_pages: int) -> tuple[int, int] | None:
+    """Parse a page range like ``1 - 22`` into inclusive, 1-based bounds.
+
+    Pages are counted by their position in the project, not by their label. A
+    single number selects just that page, and a blank spec means "all pages".
+
+    :return: ``(start, end)``, or ``None`` if the spec is blank.
+    :raises ValueError: if the range is malformed or out of bounds.
+    """
+    spec = (spec or "").strip()
+    if not spec:
+        return None
+
+    match = re.fullmatch(r"([0-9]{1,9})(?:\s*[-–—]\s*([0-9]{1,9}))?", spec)
+    if not match:
+        raise ValueError(f"Invalid page range: {spec!r}")
+
+    start = int(match.group(1))
+    end = int(match.group(2) or start)
+    if not 1 <= start <= end <= num_pages:
+        raise ValueError(f"Page range {spec!r} is not within 1 - {num_pages}")
+    return start, end
 
 
 def apply_rules(num_pages: int, rules: list[Rule]):

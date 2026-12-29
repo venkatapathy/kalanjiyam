@@ -311,3 +311,25 @@ def test_get_cached_project_page_issues_map():
     issues2 = pu.get_cached_project_page_issues_map(project, 3, r_client=mock_redis)
     assert issues2 == issues1
     assert isinstance(list(issues2.keys())[0], int)
+
+
+@pytest.mark.parametrize(
+    "spec,expected",
+    [
+        (None, None),
+        ("  ", None),
+        ("1 - 22", (1, 22)),
+        ("1-22", (1, 22)),
+        ("5–10", (5, 10)),
+        ("7", (7, 7)),
+        ("30-30", (30, 30)),
+    ],
+)
+def test_parse_page_range(spec, expected):
+    assert pu.parse_page_range(spec, 30) == expected
+
+
+@pytest.mark.parametrize("spec", ["0-5", "1-31", "9-3", "abc", "1-", "-5", "1-2-3", "1,3"])
+def test_parse_page_range__invalid(spec):
+    with pytest.raises(ValueError):
+        pu.parse_page_range(spec, 30)

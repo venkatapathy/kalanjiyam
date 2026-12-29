@@ -103,6 +103,53 @@ these components in our help text and documentation.
               @click.prevent="setEditorMode('flow')">{{ _('Flow') }}</button>
     </div>
 
+    {# OCR confidence: page score, opening a list of every box and its lines. #}
+    <div class="relative flex items-center" x-show="!isDocx && pageConf.boxes.length > 0" x-cloak
+         @click.outside="confidencePanelOpen = false" @keydown.escape="confidencePanelOpen = false">
+      <button type="button" class="ocr-score cursor-pointer" :class="confidenceClass(pageConf.score)"
+              @click.prevent="confidencePanelOpen = !confidencePanelOpen" :aria-expanded="confidencePanelOpen"
+              aria-label="{{ _('OCR confidence of this page') }}" title="{{ _('OCR confidence of this page') }}">
+        <span class="hidden xl:inline mr-1">{{ _('OCR') }}</span>
+        <span x-text="formatConfidence(pageConf.score)"></span>
+      </button>
+      <div x-show="confidencePanelOpen" x-cloak
+           class="absolute z-50 top-full mt-2 left-1/2 -translate-x-1/2 w-80 max-w-[90vw] bg-white border border-slate-200 rounded-xl shadow-2xl text-xs text-slate-700">
+        <div class="p-3 border-b border-slate-100 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-slate-800">{{ _('Page confidence') }}</span>
+            <span class="ocr-score" :class="confidenceClass(pageConf.score)" x-text="formatConfidence(pageConf.score)"></span>
+          </div>
+          <p class="text-slate-500" x-show="pageConf.score !== null">{{ _('How sure the OCR model was of its text. This is not a measured accuracy.') }}</p>
+          <p class="text-slate-500" x-show="pageConf.score === null">{{ _('No OCR confidence for this page. The text was edited, or the OCR engine gave no score.') }}</p>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" :checked="showConfidence" @change="toggleShowConfidence()">
+            <span>{{ _('Show scores on the scan') }}</span>
+          </label>
+        </div>
+        <ol class="max-h-[60vh] overflow-y-auto divide-y divide-slate-100">
+          <template x-for="box in pageConf.boxes" :key="box.id">
+            <li class="p-2">
+              <button type="button" class="w-full flex items-center gap-2 text-left rounded px-1 py-0.5 hover:bg-slate-50"
+                      @click.prevent="jumpToBlock(box.id)">
+                <span class="text-slate-400 shrink-0" x-text="box.number"></span>
+                <span class="flex-1 truncate font-medium" x-text="box.text || box.type"></span>
+                <span x-show="box.edited" class="text-sky-700 shrink-0">{{ _('edited') }}</span>
+                <span x-show="!box.edited" class="ocr-score" :class="confidenceClass(box.confidence)" x-text="formatConfidence(box.confidence)"></span>
+              </button>
+              <ul x-show="box.lines.length > 1" class="mt-1 ml-5 space-y-0.5">
+                <template x-for="(line, i) in box.lines" :key="i">
+                  <li class="flex items-center gap-2 px-1">
+                    <span class="flex-1 truncate text-slate-500" x-text="line.text" :title="line.text"></span>
+                    <span class="ocr-score" :class="confidenceClass(line.confidence)" x-text="formatConfidence(line.confidence)"></span>
+                  </li>
+                </template>
+              </ul>
+            </li>
+          </template>
+        </ol>
+      </div>
+    </div>
+
     {# Confidence review: count of low-confidence blocks; click cycles through them. #}
     <button type="button"
             x-show="!isDocx && uncertainCount > 0" x-cloak
