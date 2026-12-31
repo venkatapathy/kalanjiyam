@@ -358,8 +358,6 @@ class GenericTranslationEngine(TranslationEngine):
             model_name = "google/gemma-4-31b-it"
         elif "gemma" in self.engine_name.lower():
             model_name = "google/gemma-4-12b-it"
-        elif "indic" in self.engine_name.lower() and "translate" in self.engine_name.lower():
-            model_name = "bodhan-ai/indic-translate"
         else:
             model_name = self.engine_name
 
@@ -999,6 +997,134 @@ class LlmGemmaTranslateEngine(TranslationEngine):
         ]
 
 
+class IndicTranslateEngine(TranslationEngine):
+    """Indic-Translate, served by the AI service through /v1/chat/completions.
+
+    Errors are raised rather than retried on another model, so the output is
+    never another model's text labelled as Indic-Translate.
+    """
+
+    LANGUAGE_NAMES = {
+        "en": "English",
+        "hi": "Hindi",
+        "bn": "Bengali",
+        "ta": "Tamil",
+        "te": "Telugu",
+        "mr": "Marathi",
+        "gu": "Gujarati",
+        "kn": "Kannada",
+        "ml": "Malayalam",
+        "pa": "Punjabi",
+        "ur": "Urdu",
+        "or": "Odia",
+        "as": "Assamese",
+        "sa": "Sanskrit",
+        "ks": "Kashmiri",
+        "sd": "Sindhi",
+        "mni": "Manipuri",
+        "sat": "Santali",
+        "npi": "Nepali",
+        "gom": "Konkani",
+        "doi": "Dogri",
+        "brx": "Bodo",
+        "mai": "Maithili",
+    }
+
+    def __init__(self, model_name: str = "indic-translate"):
+        self.engine_name = "indic_translate"
+        self.model_name = model_name
+        self.version = model_name
+
+    @classmethod
+    def _language_name(cls, code: str) -> str:
+        base = code.split("_")[0].lower()
+        return cls.LANGUAGE_NAMES.get(base, code.capitalize())
+
+    def translate(
+        self, text: str, source_lang: str, target_lang: str, **kwargs
+    ) -> TranslationResponse:
+        import os
+
+        import httpx
+        from flask import current_app, has_app_context
+
+        config = current_app.config if has_app_context() else os.environ
+        timeout = float(
+            config.get("TRANSLATION_SERVICE_TIMEOUT")
+            or config.get("AI_SERVICE_TIMEOUT")
+            or 300
+        )
+
+        base_url, api_key = _get_translation_service_targets()[0]
+        if not base_url.endswith("/v1"):
+            base_url = f"{base_url}/v1"
+        url = f"{base_url}/chat/completions"
+
+        headers = {}
+        if api_key:
+            clean_key = str(api_key).strip().strip("'").strip('"')
+            headers["X-API-Key"] = clean_key
+            headers["Authorization"] = f"Bearer {clean_key}"
+
+        source_name = self._language_name(source_lang)
+        target_name = self._language_name(target_lang)
+
+        system_content = _build_llm_translation_instructions(source_name, target_name)
+        glossary_block = _glossary_prompt_block(kwargs)
+        if glossary_block:
+            system_content = f"{system_content}\n\n{glossary_block}"
+        terms = (
+            f" using domain terms ({kwargs['glossary']})"
+            if kwargs.get("glossary")
+            else ""
+        )
+
+        payload = {
+            "model": self.model_name,
+            "temperature": kwargs.get("temperature", 0.0),
+            "messages": [
+                {"role": "system", "content": system_content},
+                {
+                    "role": "user",
+                    "content": (
+                        f"Translate the following text from {source_name} "
+                        f"to {target_name}{terms}:\n\n{text}"
+                    ),
+                },
+            ],
+        }
+
+        try:
+            # trust_env=False keeps institutional proxies from intercepting direct IPs
+            with httpx.Client(timeout=timeout, trust_env=False) as client:
+                response = client.post(url, json=payload, headers=headers)
+
+            if response.status_code >= 400:
+                raise RuntimeError(
+                    f"Indic-Translate service error ({response.status_code}): {response.text}"
+                )
+
+            result = response.json()
+            choices = result.get("choices")
+            if not choices:
+                raise RuntimeError(f"Invalid response from Indic-Translate: {result}")
+
+            content = (choices[0].get("message") or {}).get("content") or ""
+            return TranslationResponse(
+                translated_text=clean_translation_preambles(content, target_name),
+                source_language=source_lang,
+                target_language=target_lang,
+                engine=self.engine_name,
+                metadata={"model": self.model_name, "usage": result.get("usage")},
+            )
+        except Exception as e:
+            logging.error(f"Indic-Translate translation failed: {e}")
+            raise
+
+    def get_supported_languages(self) -> List[str]:
+        return list(self.LANGUAGE_NAMES)
+
+
 # Backward-compatible alias
 IndicTransEngine = GenericTranslationEngine
 
@@ -1172,7 +1298,7 @@ class TranslationEngineFactory:
     _engines = {
         "indictrans3": lambda: GenericTranslationEngine("indictrans3"),
         "indictrans2": lambda: GenericTranslationEngine("indictrans2"),
-        "indic_translate": lambda: GenericTranslationEngine("indic_translate"),
+        "indic_translate": lambda: IndicTranslateEngine(),
         "llm_gemma": lambda: LlmGemmaTranslateEngine(),
         "param_translate": lambda: BharatGenTranslateEngine("param-translate"),
     }

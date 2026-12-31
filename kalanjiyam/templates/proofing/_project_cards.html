@@ -2,10 +2,92 @@
 {% for p in (card_projects or []) %}
 {% set count = pages_per_project.get(p.id, 0) %}
 {% set progress = progress_per_project.get(p.id, 0) %}
-<div class="group flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 p-3.5 sm:p-4 bg-white hover:bg-slate-50/70 border border-slate-200/90 hover:border-royalblue/40 rounded-2xl shadow-xs hover:shadow-md transition-all relative">
-  <!-- Left Section: Document Icon & Title (both with lazy hover preview) + Metadata -->
+<div
+  class="group bg-white hover:bg-slate-50/70 border border-slate-200/90 hover:border-royalblue/40 rounded-2xl shadow-xs hover:shadow-md transition-all relative"
+  :class="layoutMode === 'grid' ? 'flex flex-col overflow-visible p-3' : 'flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 p-3.5 sm:p-4'"
+>
+  <!-- Grid View Thumbnail Cover (lazily loaded only when visible in grid mode) -->
+  <a
+    x-show="layoutMode === 'grid'"
+    x-cloak
+    href="{{ url_for('proofing.project.summary', slug=p.slug) }}"
+    @click="recordRecent({ slug: {{ p.slug|tojson|forceescape }}, title: {{ p.display_title|tojson|forceescape }}, count: {{ count }}, url: {{ url_for('proofing.project.summary', slug=p.slug)|tojson|forceescape }}, thumbUrl: {{ url_for('proofing.project_thumbnail', project_slug=p.slug)|tojson|forceescape }} })"
+    class="relative w-full h-48 mb-3 rounded-xl bg-slate-50 border border-slate-100 overflow-hidden flex items-center justify-center shrink-0"
+    x-data="{
+      state: 'idle',
+      src: null,
+      thumbUrl: {{ url_for('proofing.project_thumbnail', project_slug=p.slug)|tojson|forceescape }},
+      _obs: null,
+      getCache() {
+        if (!window.__kalanjiyamThumbCache) window.__kalanjiyamThumbCache = {};
+        return window.__kalanjiyamThumbCache;
+      },
+      load() {
+        const cache = this.getCache();
+        const cached = cache[this.thumbUrl];
+        if (cached === 'error') { this.state = 'error'; return; }
+        if (cached) { this.src = cached; this.state = 'loaded'; return; }
+        if (this.state === 'loading' || this.state === 'loaded') return;
+        this.state = 'loading';
+        fetch(this.thumbUrl, { credentials: 'same-origin' })
+          .then((res) => { if (!res.ok) throw new Error('no thumbnail'); return res.blob(); })
+          .then((blob) => {
+            const objUrl = URL.createObjectURL(blob);
+            cache[this.thumbUrl] = objUrl;
+            this.src = objUrl;
+            this.state = 'loaded';
+          })
+          .catch(() => {
+            cache[this.thumbUrl] = 'error';
+            this.state = 'error';
+          });
+      },
+      maybeObserve() {
+        if (this.layoutMode !== 'grid' || this.state !== 'idle') return;
+        if ('IntersectionObserver' in window) {
+          if (this._obs) this._obs.disconnect();
+          this._obs = new IntersectionObserver((entries) => {
+            if (entries.some((e) => e.isIntersecting)) {
+              this._obs.disconnect();
+              this.load();
+            }
+          }, { rootMargin: '120px' });
+          this._obs.observe(this.$el);
+        } else {
+          this.load();
+        }
+      }
+    }"
+    x-init="$nextTick(() => maybeObserve()); $watch('layoutMode', (v) => { if (v === 'grid') $nextTick(() => maybeObserve()); })"
+    aria-label="{{ _('Open %(title)s', title=p.display_title) }}"
+  >
+    <template x-if="state === 'loading'">
+      <svg class="animate-spin w-5 h-5 text-royalblue" fill="none" viewBox="0 0 24 24">
+        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+      </svg>
+    </template>
+    <template x-if="state === 'loaded' && src">
+      <img
+        :src="src"
+        alt="{{ _('First page of %(title)s', title=p.display_title) }}"
+        class="w-full h-full object-contain bg-white transition-transform duration-200 group-hover:scale-[1.03]"
+      />
+    </template>
+    <template x-if="state === 'idle' || state === 'error'">
+      <div class="flex flex-col items-center gap-1.5 text-slate-300">
+        <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+        </svg>
+      </div>
+    </template>
+  </a>
+
+  <!-- Left Section: Document Icon & Title (both with lazy hover preview in list mode) + Metadata -->
   <div
-    class="flex items-start sm:items-center gap-3 min-w-0 flex-1 relative"
+    class="flex min-w-0 flex-1 relative"
+    :class="layoutMode === 'grid' ? 'flex-col items-stretch gap-2' : 'items-start sm:items-center gap-3'"
+    x-init="$watch('layoutMode', (v) => { if (v === 'grid') closeNow(); })"
     x-data="{
       open: false,
       state: 'idle',
@@ -70,6 +152,7 @@
           });
       },
       scheduleOpen() {
+        if (this.layoutMode === 'grid') return;
         clearTimeout(this.hideTimer);
         clearTimeout(this.showTimer);
         this.showTimer = setTimeout(() => {
@@ -79,6 +162,7 @@
         }, 150);
       },
       openNow() {
+        if (this.layoutMode === 'grid') return;
         clearTimeout(this.hideTimer);
         clearTimeout(this.showTimer);
         this.updatePosition();
@@ -98,6 +182,7 @@
         this.open = false;
       },
       toggleTouch(e) {
+        if (this.layoutMode === 'grid') return;
         if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
           e.preventDefault();
           if (this.open) {
@@ -113,7 +198,7 @@
     @keydown.escape.window="if (open) closeNow()"
     @click.outside="if (open) closeNow()"
   >
-    <div class="relative shrink-0 mt-0.5 sm:mt-0">
+    <div class="relative shrink-0 mt-0.5 sm:mt-0" x-show="layoutMode !== 'grid'">
       <a
         x-ref="trigger"
         href="{{ url_for('proofing.project.summary', slug=p.slug) }}"
@@ -189,6 +274,7 @@
         href="{{ url_for('proofing.project.summary', slug=p.slug) }}"
         @focus="openNow()"
         @blur="scheduleClose()"
+        @click="recordRecent({ slug: {{ p.slug|tojson|forceescape }}, title: {{ p.display_title|tojson|forceescape }}, count: {{ count }}, url: {{ url_for('proofing.project.summary', slug=p.slug)|tojson|forceescape }}, thumbUrl: {{ url_for('proofing.project_thumbnail', project_slug=p.slug)|tojson|forceescape }} })"
         class="font-bold text-slate-900 group-hover:text-royalblue transition-colors text-sm sm:text-base line-clamp-1 leading-snug"
         title="{{ p.display_title }}"
       >
@@ -263,7 +349,10 @@
   </div>
 
   <!-- Middle/Right Section: Status & Progress + Open Button + 3-Dots Context Menu -->
-  <div class="flex items-center justify-between md:justify-end gap-3 sm:gap-4 shrink-0 pt-2 sm:pt-0 border-t md:border-t-0 border-slate-100">
+  <div
+    class="flex items-center justify-between gap-3 shrink-0 border-slate-100"
+    :class="layoutMode === 'grid' ? 'mt-3 pt-2.5 border-t' : 'md:justify-end sm:gap-4 pt-2 sm:pt-0 border-t md:border-t-0'"
+  >
     <!-- Status Pill & Mini Progress Bar -->
     <div class="flex items-center gap-3">
       {% if progress >= 1.0 %}
@@ -283,8 +372,8 @@
       </span>
       {% endif %}
 
-      <!-- Mini Progress Bar -->
-      <div class="hidden sm:flex items-center gap-2">
+      <!-- Mini Progress Bar (List mode only to keep grid cards clean) -->
+      <div class="hidden sm:flex items-center gap-2" x-show="layoutMode !== 'grid'">
         <div class="w-20 lg:w-28 bg-slate-100 rounded-full h-1.5 overflow-hidden">
           <div class="h-full bg-royalblue transition-all duration-300 rounded-full" style="width: {{ progress * 100 }}%"></div>
         </div>
@@ -292,10 +381,25 @@
       </div>
     </div>
 
-    <!-- Actions: Open Button & 3-Dots Menu -->
+    <!-- Actions: Pin Button, Open Button & 3-Dots Menu -->
     <div class="flex items-center gap-1.5">
+      <button
+        type="button"
+        @click.stop="togglePin({ slug: {{ p.slug|tojson|forceescape }}, title: {{ p.display_title|tojson|forceescape }}, count: {{ count }}, url: {{ url_for('proofing.project.summary', slug=p.slug)|tojson|forceescape }}, thumbUrl: {{ url_for('proofing.project_thumbnail', project_slug=p.slug)|tojson|forceescape }} })"
+        class="p-1.5 rounded-xl transition-colors cursor-pointer shrink-0"
+        :class="isPinned({{ p.slug|tojson|forceescape }}) ? 'text-amber-500 bg-amber-50 hover:bg-amber-100' : 'text-slate-300 hover:text-amber-500 hover:bg-slate-100'"
+        :title="isPinned({{ p.slug|tojson|forceescape }}) ? '{{ _('Unpin project') }}' : '{{ _('Pin project') }}'"
+        :aria-label="isPinned({{ p.slug|tojson|forceescape }}) ? '{{ _('Unpin project') }}' : '{{ _('Pin project') }}'"
+        :aria-pressed="isPinned({{ p.slug|tojson|forceescape }}).toString()"
+      >
+        <svg class="w-4 h-4" :fill="isPinned({{ p.slug|tojson|forceescape }}) ? 'currentColor' : 'none'" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"></path>
+        </svg>
+      </button>
+
       <a
         href="{{ url_for('proofing.project.summary', slug=p.slug) }}"
+        @click="recordRecent({ slug: {{ p.slug|tojson|forceescape }}, title: {{ p.display_title|tojson|forceescape }}, count: {{ count }}, url: {{ url_for('proofing.project.summary', slug=p.slug)|tojson|forceescape }}, thumbUrl: {{ url_for('proofing.project_thumbnail', project_slug=p.slug)|tojson|forceescape }} })"
         class="inline-flex items-center gap-1 px-3 py-1.5 bg-royalblue hover:bg-blue-600 text-white text-xs font-bold rounded-xl transition-all shadow-xs shrink-0"
       >
         <span>{{ _('Open') }}</span>

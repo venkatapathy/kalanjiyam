@@ -14,9 +14,16 @@ All three read `../../.env` via `env_file`. Configure `.env` from `.env.example`
 cp .env.example .env   # fill in all required values
 ./deploy/prod/deploy.sh
 ./deploy/prod/deploy.sh logs     # tail logs
-./deploy/prod/deploy.sh restart  # restart without rebuild
+./deploy/prod/deploy.sh verify   # check running services, change nothing
+./deploy/prod/deploy.sh restart  # recreate services on the current image
 ./deploy/prod/deploy.sh stop     # tear down
 ```
+
+CI (`deploy-ci.sh`) runs the same steps from `deploy/prod/lib.sh`. Network failures
+are retried. A deploy succeeds only once every container is on the new image and the
+web page, schema version, search, storage and all Celery workers respond; otherwise
+the previous image is started again and the script exits non-zero. Migrations are not
+reversed, so keep them compatible with the previous release.
 
 **Staging** — use `deploy/staging/deploy.sh`:
 

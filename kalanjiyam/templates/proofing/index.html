@@ -1039,6 +1039,95 @@ function proofingDashboard() {
       return parseInt(this.page, 10) < parseInt(this.totalPages, 10);
     },
     viewMode: 'folder',
+    layoutMode: (function () {
+      try {
+        return localStorage.getItem('proofing-layout-mode') === 'grid' ? 'grid' : 'list';
+      } catch (e) {
+        return 'list';
+      }
+    })(),
+    setLayoutMode(mode) {
+      this.layoutMode = mode === 'grid' ? 'grid' : 'list';
+      try {
+        localStorage.setItem('proofing-layout-mode', this.layoutMode);
+      } catch (e) {}
+    },
+    pinnedProjects: (function () {
+      try {
+        const raw = JSON.parse(localStorage.getItem('kalanjiyam-pinned-projects') || '[]');
+        return Array.isArray(raw) ? raw : [];
+      } catch (e) {
+        return [];
+      }
+    })(),
+    recentProjects: (function () {
+      try {
+        const raw = JSON.parse(localStorage.getItem('kalanjiyam-recent-projects') || '[]');
+        return Array.isArray(raw) ? raw : [];
+      } catch (e) {
+        return [];
+      }
+    })(),
+    get quickAccessProjects() {
+      const seen = new Set();
+      const combined = [];
+      for (const item of this.pinnedProjects) {
+        if (!item || !item.slug || seen.has(item.slug)) continue;
+        seen.add(item.slug);
+        combined.push({ ...item, pinned: true });
+      }
+      for (const item of this.recentProjects) {
+        if (!item || !item.slug || seen.has(item.slug)) continue;
+        seen.add(item.slug);
+        combined.push({ ...item, pinned: false });
+      }
+      return combined.slice(0, 5);
+    },
+    isPinned(slug) {
+      return this.pinnedProjects.some((p) => p && p.slug === slug);
+    },
+    togglePin(item) {
+      if (!item || !item.slug) return;
+      if (this.isPinned(item.slug)) {
+        this.pinnedProjects = this.pinnedProjects.filter((p) => p && p.slug !== item.slug);
+      } else {
+        this.pinnedProjects = [
+          { ...item, pinnedAt: Date.now() },
+          ...this.pinnedProjects.filter((p) => p && p.slug !== item.slug),
+        ].slice(0, 5);
+      }
+      try {
+        localStorage.setItem('kalanjiyam-pinned-projects', JSON.stringify(this.pinnedProjects));
+      } catch (e) {}
+    },
+    recordRecent(item) {
+      if (!item || !item.slug) return;
+      this.recentProjects = [
+        { ...item, openedAt: Date.now() },
+        ...this.recentProjects.filter((p) => p && p.slug !== item.slug),
+      ].slice(0, 5);
+      try {
+        localStorage.setItem('kalanjiyam-recent-projects', JSON.stringify(this.recentProjects));
+      } catch (e) {}
+    },
+    clearRecent() {
+      this.recentProjects = [];
+      try {
+        localStorage.removeItem('kalanjiyam-recent-projects');
+      } catch (e) {}
+    },
+    quickTimeAgo(ts) {
+      if (!ts) return '';
+      const diffSec = Math.floor((Date.now() - ts) / 1000);
+      if (diffSec < 60) return 'Just now';
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return diffMin + 'm ago';
+      const diffHr = Math.floor(diffMin / 60);
+      if (diffHr < 24) return diffHr + 'h ago';
+      const diffDay = Math.floor(diffHr / 24);
+      if (diffDay < 7) return diffDay + 'd ago';
+      return new Date(ts).toLocaleDateString();
+    },
     showCreateFolderModal: false,
     newFolderName: '',
     createFolderParent: null,

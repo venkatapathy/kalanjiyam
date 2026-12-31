@@ -22,6 +22,7 @@ services:
       - GUNICORN_WORKERS=${GUNICORN_WORKERS:-4}
       - GUNICORN_THREADS=${GUNICORN_THREADS:-8}
       - FLASK_UPLOAD_FOLDER=/data/uploads
+      - GLOSSARY_DIR=/data/glossaries
       - STORAGE_BACKEND=${STORAGE_BACKEND:-s3}
       - S3_ENDPOINT_URL=http://kalanjiyam-versitygw:7070
       - S3_BUCKET=${S3_BUCKET:-uploads}
@@ -30,6 +31,7 @@ services:
       - OPENSEARCH_URL=http://kalanjiyam-search:9200
     volumes:
       - ${KALANJIYAM_DATA_DIR:-${HOME}/kalanjiyam-data}/uploads:/data/uploads
+      - ${KALANJIYAM_GLOSSARY_DIR:-${HOME}/kalanjiyam-glossaries}:/data/glossaries:ro
     depends_on:
       - kalanjiyam-db
       - kalanjiyam-redis
@@ -77,6 +79,7 @@ services:
       - AI_SERVICE_URL_2=${AI_SERVICE_URL_2:-}
       - AI_SERVICE_API_KEY_2=${AI_SERVICE_API_KEY_2:-}
       - FLASK_UPLOAD_FOLDER=/data/uploads
+      - GLOSSARY_DIR=/data/glossaries
       - STORAGE_BACKEND=${STORAGE_BACKEND:-s3}
       - S3_ENDPOINT_URL=http://kalanjiyam-versitygw:7070
       - S3_BUCKET=${S3_BUCKET:-uploads}
@@ -85,6 +88,7 @@ services:
       - OPENSEARCH_URL=http://kalanjiyam-search:9200
     volumes:
       - ${KALANJIYAM_DATA_DIR:-${HOME}/kalanjiyam-data}/uploads:/data/uploads
+      - ${KALANJIYAM_GLOSSARY_DIR:-${HOME}/kalanjiyam-glossaries}:/data/glossaries:ro
     depends_on:
       - kalanjiyam-db
       - kalanjiyam-redis
@@ -112,6 +116,7 @@ services:
       - SQLALCHEMY_DATABASE_URI=postgresql://kalanjiyam:${POSTGRES_PASSWORD:-kalanjiyam}@kalanjiyam-db/kalanjiyam
       - OCR_BACKEND=remote
       - FLASK_UPLOAD_FOLDER=/data/uploads
+      - GLOSSARY_DIR=/data/glossaries
       - STORAGE_BACKEND=${STORAGE_BACKEND:-s3}
       - S3_ENDPOINT_URL=http://kalanjiyam-versitygw:7070
       - S3_BUCKET=${S3_BUCKET:-uploads}
@@ -120,6 +125,7 @@ services:
       - OPENSEARCH_URL=http://kalanjiyam-search:9200
     volumes:
       - ${KALANJIYAM_DATA_DIR:-${HOME}/kalanjiyam-data}/uploads:/data/uploads
+      - ${KALANJIYAM_GLOSSARY_DIR:-${HOME}/kalanjiyam-glossaries}:/data/glossaries:ro
     depends_on:
       - kalanjiyam-db
       - kalanjiyam-redis
@@ -151,6 +157,7 @@ services:
       - AI_SERVICE_URL_2=${AI_SERVICE_URL_2:-}
       - AI_SERVICE_API_KEY_2=${AI_SERVICE_API_KEY_2:-}
       - FLASK_UPLOAD_FOLDER=/data/uploads
+      - GLOSSARY_DIR=/data/glossaries
       - STORAGE_BACKEND=${STORAGE_BACKEND:-s3}
       - S3_ENDPOINT_URL=http://kalanjiyam-versitygw:7070
       - S3_BUCKET=${S3_BUCKET:-uploads}
@@ -158,6 +165,7 @@ services:
       - S3_SECRET_ACCESS_KEY=${S3_SECRET_ACCESS_KEY:-kalanjiyam}
     volumes:
       - ${KALANJIYAM_DATA_DIR:-${HOME}/kalanjiyam-data}/uploads:/data/uploads
+      - ${KALANJIYAM_GLOSSARY_DIR:-${HOME}/kalanjiyam-glossaries}:/data/glossaries:ro
     depends_on:
       - kalanjiyam-db
       - kalanjiyam-redis
@@ -187,6 +195,7 @@ services:
       - AI_SERVICE_URL_2=${AI_SERVICE_URL_2:-}
       - AI_SERVICE_API_KEY_2=${AI_SERVICE_API_KEY_2:-}
       - FLASK_UPLOAD_FOLDER=/data/uploads
+      - GLOSSARY_DIR=/data/glossaries
       - STORAGE_BACKEND=${STORAGE_BACKEND:-s3}
       - S3_ENDPOINT_URL=http://kalanjiyam-versitygw:7070
       - S3_BUCKET=${S3_BUCKET:-uploads}
@@ -194,6 +203,7 @@ services:
       - S3_SECRET_ACCESS_KEY=${S3_SECRET_ACCESS_KEY:-kalanjiyam}
     volumes:
       - ${KALANJIYAM_DATA_DIR:-${HOME}/kalanjiyam-data}/uploads:/data/uploads
+      - ${KALANJIYAM_GLOSSARY_DIR:-${HOME}/kalanjiyam-glossaries}:/data/glossaries:ro
     depends_on:
       - kalanjiyam-db
       - kalanjiyam-redis
@@ -223,6 +233,7 @@ services:
       - AI_SERVICE_URL_2=${AI_SERVICE_URL_2:-}
       - AI_SERVICE_API_KEY_2=${AI_SERVICE_API_KEY_2:-}
       - FLASK_UPLOAD_FOLDER=/data/uploads
+      - GLOSSARY_DIR=/data/glossaries
       - STORAGE_BACKEND=${STORAGE_BACKEND:-s3}
       - S3_ENDPOINT_URL=http://kalanjiyam-versitygw:7070
       - S3_BUCKET=${S3_BUCKET:-uploads}
@@ -230,6 +241,7 @@ services:
       - S3_SECRET_ACCESS_KEY=${S3_SECRET_ACCESS_KEY:-kalanjiyam}
     volumes:
       - ${KALANJIYAM_DATA_DIR:-${HOME}/kalanjiyam-data}/uploads:/data/uploads
+      - ${KALANJIYAM_GLOSSARY_DIR:-${HOME}/kalanjiyam-glossaries}:/data/glossaries:ro
     depends_on:
       - kalanjiyam-db
       - kalanjiyam-redis
@@ -264,6 +276,7 @@ services:
       - AI_SERVICE_URL_2=${AI_SERVICE_URL_2:-}
       - AI_SERVICE_API_KEY_2=${AI_SERVICE_API_KEY_2:-}
       - FLASK_UPLOAD_FOLDER=/data/uploads
+      - GLOSSARY_DIR=/data/glossaries
       - STORAGE_BACKEND=${STORAGE_BACKEND:-s3}
       - S3_ENDPOINT_URL=http://kalanjiyam-versitygw:7070
       - S3_BUCKET=${S3_BUCKET:-uploads}
@@ -272,6 +285,7 @@ services:
       - OPENSEARCH_URL=http://kalanjiyam-search:9200
     volumes:
       - ${KALANJIYAM_DATA_DIR:-${HOME}/kalanjiyam-data}/uploads:/data/uploads
+      - ${KALANJIYAM_GLOSSARY_DIR:-${HOME}/kalanjiyam-glossaries}:/data/glossaries:ro
     depends_on:
       - kalanjiyam-db
       - kalanjiyam-redis

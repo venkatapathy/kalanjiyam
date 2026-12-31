@@ -4,8 +4,14 @@
 # Usage:
 #   ./deploy/prod/deploy.sh          # build + start all services
 #   ./deploy/prod/deploy.sh migrate  # run DB migrations only
+#   ./deploy/prod/deploy.sh verify   # check the running services, change nothing
+#   ./deploy/prod/deploy.sh restart  # recreate services on the current image
 #   ./deploy/prod/deploy.sh stop     # stop all services
 #   ./deploy/prod/deploy.sh logs     # tail logs
+#
+# The steps live in lib.sh, shared with deploy-ci.sh. Network failures are
+# retried, and a deploy that fails verification goes back to the previous image
+# and exits non-zero. Set NO_CACHE=1 to rebuild every layer.
 #
 # Prerequisites:
 #   - .env file exists in the repo root (copy .env.example and fill in values)
@@ -38,103 +44,35 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 COMPOSE_FILE="${SCRIPT_DIR}/docker-compose.yml"
+ENV_FILE="${REPO_ROOT}/.env"
 PROJECT="kalanjiyam-prod"
 
+# shellcheck source=deploy/prod/lib.sh
+source "${SCRIPT_DIR}/lib.sh"
 cd "${REPO_ROOT}"
 
-# ─── Helpers ────────────────────────────────────────────────────────────────
-
-check_env() {
-    if [[ ! -f .env ]]; then
-        echo "ERROR: .env not found. Copy .env.example to .env and fill in all values."
-        exit 1
-    fi
-    # shellcheck disable=SC1091
-    set -a; source .env; set +a
-
-    for var in SECRET_KEY SQLALCHEMY_DATABASE_URI FLASK_UPLOAD_FOLDER POSTGRES_PASSWORD KALANJIYAM_BOT_PASSWORD; do
-        if [[ -z "${!var:-}" ]]; then
-            echo "ERROR: ${var} is not set in .env"
-            exit 1
-        fi
-    done
-
-    if [[ "${FLASK_ENV:-}" != "production" ]]; then
-        echo "ERROR: FLASK_ENV must be 'production' in .env"
-        exit 1
-    fi
-
-    if [[ "${APPLICATION_URL_PREFIX:-}" != "/kalanjiyam" ]]; then
-        echo "ERROR: APPLICATION_URL_PREFIX must be '/kalanjiyam' in .env"
-        exit 1
-    fi
-
-    if [[ "${STORAGE_BACKEND:-s3}" == "s3" ]]; then
-        for var in S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
-            if [[ -z "${!var:-}" ]]; then
-                echo "ERROR: ${var} is not set in .env (required when STORAGE_BACKEND=s3)"
-                exit 1
-            fi
-        done
-    fi
-
-    DATA_DIR="${KALANJIYAM_DATA_DIR:-${HOME}/kalanjiyam-data}"
-    mkdir -p "${DATA_DIR}/uploads"
-    echo "✔  .env OK"
+image_name() {
+    local branch
+    branch="$(git rev-parse --abbrev-ref HEAD | sed 's#[^A-Za-z0-9_.-]#-#g')"
+    echo "kalanjiyam:v0.1-${branch}-$(git rev-parse --short HEAD)"
 }
 
-build_image() {
-    echo "Building Docker image (this takes 2-5 min on first run)..."
-    GITCOMMIT=$(git rev-parse --short HEAD)
-    GITBRANCH=$(git rev-parse --abbrev-ref HEAD | sed 's#[^A-Za-z0-9_.-]#-#g')
-    IMAGE="kalanjiyam:v0.1-${GITBRANCH}-${GITCOMMIT}"
-    IMAGE_LATEST="kalanjiyam-rel:latest"
-    docker build --no-cache -t "${IMAGE}" -t "${IMAGE_LATEST}" -f build/containers/Dockerfile.final .
-    export KALANJIYAM_IMAGE="${IMAGE}"
-    echo "✔  Image: ${IMAGE}"
+use_current_image() {
+    KALANJIYAM_IMAGE="$(current_image)"
+    [[ -n "${KALANJIYAM_IMAGE}" ]] || { fail "no deployed image found; run a full deploy first"; exit 1; }
+    export KALANJIYAM_IMAGE
 }
-
-run_migrations() {
-    echo "Running database migrations..."
-    # shellcheck disable=SC1091
-    set -a; source .env; set +a
-    docker compose -p "${PROJECT}" -f "${COMPOSE_FILE}" up -d kalanjiyam-db kalanjiyam-redis
-    sleep 3  # wait for postgres to be ready
-    docker run --rm \
-        --network "kalanjiyam-prod_default" \
-        --env-file .env \
-        -e FLASK_ENV=production \
-        -e REDIS_URL=redis://kalanjiyam-redis:6379/0 \
-        -e SQLALCHEMY_DATABASE_URI=postgresql://kalanjiyam:${POSTGRES_PASSWORD:-kalanjiyam}@kalanjiyam-db/kalanjiyam \
-        "${KALANJIYAM_IMAGE:-kalanjiyam-rel:latest}" \
-        alembic upgrade head
-    echo "✔  Migrations applied"
-    # --- testing 18-6-26 11:00AM
-    echo "Seeding default database lookup tables..."
-    docker run --rm \
-        --network "kalanjiyam-prod_default" \
-        --env-file .env \
-        -e FLASK_ENV=production \
-        -e REDIS_URL=redis://kalanjiyam-redis:6379/0 \
-        -e SQLALCHEMY_DATABASE_URI=postgresql://kalanjiyam:${POSTGRES_PASSWORD:-kalanjiyam}@kalanjiyam-db/kalanjiyam \
-        "${KALANJIYAM_IMAGE:-kalanjiyam-rel:latest}" \
-        python -m kalanjiyam.seed.lookup
-    echo "✔  Lookups seeded"
-    # ----
-}
-
-# ─── Commands ───────────────────────────────────────────────────────────────
 
 CMD="${1:-deploy}"
 
 case "${CMD}" in
   deploy)
-    check_env
-    build_image
-    run_migrations
-    echo "Starting services..."
-    KALANJIYAM_IMAGE="${KALANJIYAM_IMAGE}" \
-        docker compose -p "${PROJECT}" -f "${COMPOSE_FILE}" up -d
+    load_env
+    take_lock
+    mkdir -p "${KALANJIYAM_DATA_DIR:-${HOME}/kalanjiyam-data}/uploads"
+    IMAGE="$(image_name)"
+    build_image "${IMAGE}"
+    deploy "${IMAGE}"
     echo ""
     echo "✔  Kalanjiyam is running at https://siddhasagaram.in/kalanjiyam"
     echo "   Logs: ./deploy/prod/deploy.sh logs"
@@ -142,35 +80,48 @@ case "${CMD}" in
     ;;
 
   migrate)
-    check_env
-    build_image
+    load_env
+    take_lock
+    KALANJIYAM_IMAGE="$(image_name)"
+    export KALANJIYAM_IMAGE
+    build_image "${KALANJIYAM_IMAGE}"
+    start_infra
     run_migrations
     ;;
 
+  verify)
+    load_env
+    use_current_image
+    verify
+    ;;
+
   stop)
-    check_env
-    KALANJIYAM_IMAGE="kalanjiyam-rel:latest" \
-        docker compose -p "${PROJECT}" -f "${COMPOSE_FILE}" stop
-    KALANJIYAM_IMAGE="kalanjiyam-rel:latest" \
-        docker compose -p "${PROJECT}" -f "${COMPOSE_FILE}" rm -f
-    echo "✔  Services stopped"
+    load_env
+    take_lock
+    use_current_image
+    docker tag "${KALANJIYAM_IMAGE}" "${CURRENT_TAG}"  # so `restart` can find it
+    compose stop
+    compose rm -f
+    log "✔ Services stopped"
     ;;
 
   restart)
-    check_env
-    KALANJIYAM_IMAGE="kalanjiyam-rel:latest" \
-        docker compose -p "${PROJECT}" -f "${COMPOSE_FILE}" up -d
-    echo "✔  Services restarted"
+    load_env
+    take_lock
+    use_current_image
+    start_infra
+    start_app
+    verify
     ;;
 
   logs)
-    check_env
-    KALANJIYAM_IMAGE="kalanjiyam-rel:latest" \
-        docker compose -p "${PROJECT}" -f "${COMPOSE_FILE}" logs -f
+    load_env
+    use_current_image
+    compose logs -f
     ;;
 
   *)
-    echo "Usage: $0 [deploy|migrate|stop|restart|logs]"
+    echo "Usage: $0 [deploy|migrate|verify|stop|restart|logs]"
     exit 1
     ;;
 esac
